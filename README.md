@@ -4,10 +4,6 @@ A work-in-progress PC port of *Call of Duty: Roads to Victory* (PSP, 2007). The 
 recompiled to C and linked against a hand-written PSP runtime (HLE kernel/graphics/audio/input). It builds a native
 Linux binary (for debugging) and a Windows `.exe` that also runs under Wine.
 
-> **No game content is in this repo.** You need your own legally obtained copy of the game. The recompiled C (`gen/`),
-> the code image and the extracted assets are derived from the game and are deliberately git-ignored. This repo holds
-> only the runtime, build files and the recompiler tooling.
-
 ## Status
 | Area | State |
 |---|---|
