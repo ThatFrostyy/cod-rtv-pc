@@ -161,6 +161,7 @@ void gs_after_hle(CPU* c) {
   { static int at = -2; static int done; if (at == -2) { const char* e = getenv("RTV_DUMP_THREADS_AT"); at = e ? atoi(e) : -1; }
     if (at >= 0 && !done && (int)vblank_count() >= at) { done = 1; dump_threads(); } }
   { extern void ge_deliver(CPU*); ge_deliver(c); }
+  { extern void net_poll(CPU*); net_poll(c); }
   check_timers();
   run_vblank_handlers(c);
   GThread* me = g_cur; if (!me || me->state != TS_RUNNING) return;

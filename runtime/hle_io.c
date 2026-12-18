@@ -34,6 +34,26 @@ static int map_path(const char* in, char* out, size_t n) {
 }
 #define MAXFD 64
 static int g_fd[MAXFD]; // guest fd -> host fd (+1), 0 = free; guest fd = idx+3
+int pc_menu_patch(char *data, size_t size);
+static char *menu_data;
+static size_t menu_size;
+static int menu_fd[MAXFD];
+
+static void prepare_menu(int fd) {
+  if (menu_data) return;
+  long size = lseek(fd,0,SEEK_END);
+  lseek(fd,0,SEEK_SET);
+  if (size<=0 || size>4*1024*1024) return;
+  char *data=malloc(size);
+  if (data && read(fd,data,size)==size && pc_menu_patch(data,size)) {
+    menu_data=data;
+    menu_size=size;
+  } else {
+    free(data);
+    rtv_log("Unrecognized lua.res, keeping original menus\n");
+  }
+  lseek(fd,0,SEEK_SET);
+}
 H(sceIoOpen) {
   char path[512]; if (map_path(gstr(A0), path, sizeof path)) { RET(0x80010002); return; }
   u32 fl = A1; int hf = 0;
@@ -43,12 +63,23 @@ H(sceIoOpen) {
   int fd = open(path, hf | O_BIN, 0644);
   if (fd < 0) { if (g_trace) rtv_log(" [open fail %s: %s]", path, strerror(errno)); RET(0x80010002); return; }
   if (g_trace) rtv_log(" [open %s]", path);
-  for (int i = 0; i < MAXFD; i++) if (!g_fd[i]) { g_fd[i] = fd + 1; RET(i + 3); return; }
+  for (int i = 0; i < MAXFD; i++) if (!g_fd[i]) { g_fd[i] = fd + 1;
+    const char *base=strrchr(path,'/');
+    menu_fd[i]=base && !strcmp(base,"/lua.res");
+    if (menu_fd[i]) prepare_menu(fd);
+    RET(i + 3); return; }
   close(fd); RET(0x80010018);
 }
 static int hf_of(u32 g) { if (g < 3 || g - 3 >= MAXFD || !g_fd[g - 3]) return -1; return g_fd[g - 3] - 1; }
 H(sceIoClose) { int f = hf_of(A0); if (f < 0) { RET(0x80010009); return; } close(f); g_fd[A0 - 3] = 0; RET(0); }
-H(sceIoRead) { int f = hf_of(A0); if (f < 0) { RET(0x80010009); return; } int n = (int)read(f, gptr(A1), A2); RET(n < 0 ? 0x80010005 : n); }
+H(sceIoRead) { int f = hf_of(A0); if (f < 0) { RET(0x80010009); return; } if (menu_fd[A0-3] && menu_data) {
+    size_t pos=lseek(f,0,SEEK_CUR);
+    size_t n=pos<menu_size ? menu_size-pos : 0;
+    if (n>A2) n=A2;
+    if (n) { memcpy(gptr(A1),menu_data+pos,n); lseek(f,n,SEEK_CUR); }
+    RET(n); return;
+  }
+  int n = (int)read(f, gptr(A1), A2); RET(n < 0 ? 0x80010005 : n); }
 H(sceIoWrite) {
   if (A0 == 1 || A0 == 2) { fwrite(gptr(A1), 1, A2, stderr);
 #ifndef _WIN32

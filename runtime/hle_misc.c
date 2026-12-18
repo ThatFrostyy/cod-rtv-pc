@@ -19,7 +19,12 @@ H(sceRtcGetCurrentTick) {   // microseconds since 0001-01-01, monotonic: wall cl
 }
 H(sceUmdCheckMedium) { RET(1); } H(sceUmdGetDriveStat) { RET(0x32); } H(sceUmdActivate) { RET(0); } H(sceUmdWaitDriveStat) { RET(0); }
 H(sceUtilityGetSystemParamInt) { u32 v = 0; switch (A0) { case 8: v = 1; break; /*language: English*/ case 9: v = 1; break; /*enter=cross*/ default: break; } if (A1) *(u32*)gptr(A1) = v; RET(0); }
-H(sceUtilityGetSystemParamString) { if (A1) { char* s = gptr(A1); strncpy(s, A0 == 1 ? "Player" : "", A2 ? A2 - 1 : 0); } RET(0); }
+H(sceUtilityGetSystemParamString) {
+  const char *name = getenv("RTV_NAME");
+  if (!name || !*name) name = getenv("RTV_PLAYER") && !strcmp(getenv("RTV_PLAYER"),"2") ? "Player 2" : "Player";
+  if (A1 && A2) snprintf(gptr(A1),A2,"%.15s",A0 == 1 ? name : "");
+  RET(0);
+}
 H(sceUtilityLoadNetModule) { RET(0); } H(sceUtilityUnloadNetModule) { RET(0); } H(sceUtilityLoadAvModule) { RET(0); } H(sceUtilityUnloadAvModule) { RET(0); }
 H(sceUtilityLoadUsbModule) { RET(0); } H(sceUtilityUnloadUsbModule) { RET(0); }
 
@@ -31,4 +36,3 @@ static const HleReg regs[] = {
   R(sceUtilityLoadNetModule),R(sceUtilityUnloadNetModule),R(sceUtilityLoadAvModule),R(sceUtilityUnloadAvModule),R(sceUtilityLoadUsbModule),R(sceUtilityUnloadUsbModule),
 };
 void hle_misc_register(void) { hle_add(regs, sizeof regs / sizeof *regs); }
-void hle_net_register(void) {}

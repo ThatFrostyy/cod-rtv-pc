@@ -1,0 +1,26 @@
+Roads to Victory - Windows x64
+
+Extract the entire ZIP to a writable folder. Keep rtv.exe, data and extracted
+together. Double-click rtv.exe for single player. Saves go in savedata.
+
+Two players
+1. Use the same trusted LAN or a private VPN that connects the two PCs.
+   Exchange your LAN IPv4 addresses (ipconfig on Windows, ip -4 addr on
+   Linux) or use the two addresses assigned by your VPN.
+2. Both Windows players run Multiplayer.cmd. The host enters 1 and the
+   friend enters 2. Each enters the OTHER player's IPv4, without a port.
+   For a Linux host see README.md under "Play with a Windows friend".
+3. Host selects Multiplayer > Create Game. Try Brecourt deathmatch first.
+   Friend selects Multiplayer > Join Game and chooses the host.
+4. When both players appear, the host presses Enter to launch.
+
+Allow the game on the trusted network if prompted. No public server or
+account is needed. If the lobby is empty, check the addresses and IDs,
+then restart both launchers. See README.md for firewall details.
+
+Arrows navigate. Enter accepts. Backspace goes back. Esc pauses.
+Click to capture the mouse. F1 releases it. WASD moves. Left click fires,
+right click aims, R reloads, E interacts, G throws a grenade, C changes stance.
+
+This private build includes original game data. Keep it private and use
+only copies you have permission to use. No personal saves are packaged.

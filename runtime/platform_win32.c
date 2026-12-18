@@ -10,7 +10,7 @@
 
 #define SCALE 2
 static HWND g_hwnd; static u8 g_frame[480 * 272 * 4]; static CRITICAL_SECTION g_cs; static volatile LONG g_ready;
-static volatile LONG g_cap; static POINT g_center;   // mouse capture: cursor hidden, clipped to the window and re-centred every poll
+static volatile LONG g_cap, capture_click; static POINT g_center;   // mouse capture: cursor hidden, clipped to the window and re-centred every poll
 static void cap_enter(HWND h) {
   RECT cr; GetClientRect(h, &cr); POINT c = { cr.right / 2, cr.bottom / 2 }; ClientToScreen(h, &c); g_center = c;
   MapWindowPoints(h, NULL, (POINT*)&cr, 2); ClipCursor(&cr); SetCursorPos(c.x, c.y); InterlockedExchange(&g_cap, 1); }
@@ -25,7 +25,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
       EnterCriticalSection(&g_cs); for (int i = 0; i < 480 * 272; i++) { const u8* p = g_frame + i * 4; bgra[i] = (u32)p[2] | ((u32)p[1] << 8) | ((u32)p[0] << 16); } LeaveCriticalSection(&g_cs);
       SetStretchBltMode(dc, COLORONCOLOR); StretchDIBits(dc, 0, 0, rc.right, rc.bottom, 0, 0, 480, 272, bgra, &bi, DIB_RGB_COLORS, SRCCOPY); EndPaint(h, &ps); return 0; }
     case WM_ERASEBKGND: return 1;
-    case WM_LBUTTONDOWN: if (!g_cap) { cap_enter(h); return 0; } break;
+    case WM_LBUTTONDOWN: if (!g_cap) { InterlockedExchange(&capture_click,1); cap_enter(h); return 0; } break;
+    case WM_LBUTTONUP: InterlockedExchange(&capture_click,0); break;
     case WM_KEYDOWN: if (w == VK_F1) { cap_leave(); return 0; } break;
     case WM_KILLFOCUS: case WM_ACTIVATEAPP: if (m == WM_KILLFOCUS || !w) cap_leave(); break;
     case WM_SIZE: case WM_MOVE: if (g_cap) cap_enter(h); break;
@@ -35,7 +36,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return DefWindowProcA(h, m, w, l);
 }
 static DWORD WINAPI win_thread(LPVOID p) {
-  (void)p; WNDCLASSA wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = wndproc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "RTVWindow"; wc.hCursor = LoadCursorA(NULL, IDC_ARROW); RegisterClassA(&wc);
+  (void)p; WNDCLASSA wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = wndproc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "RTVWindow"; wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
+  wc.hIcon = LoadIconA(wc.hInstance, MAKEINTRESOURCEA(101));
+  RegisterClassA(&wc);
   RECT r = { 0, 0, 480 * SCALE, 272 * SCALE }; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
   g_hwnd = CreateWindowA("RTVWindow", "Call of Duty: Roads to Victory  -  click to capture the mouse, F1 releases", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
   InterlockedExchange(&g_ready, 1); MSG m; while (GetMessageA(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageA(&m); } return 0;
@@ -59,9 +62,9 @@ unsigned plat_buttons(u8* lx, u8* ly) {
     static const struct { int vk; unsigned bit; } kmap[] = {
       { VK_UP, 0x10 }, { VK_RIGHT, 0x20 }, { VK_DOWN, 0x40 }, { VK_LEFT, 0x80 },
       { 'G', 0x10 }, { 'E', 0x20 }, { 'C', 0x40 }, { VK_CONTROL, 0x40 }, { 'R', 0x80 },
-      { VK_TAB, 0x1 }, { VK_ESCAPE, 0x8 }, { VK_RETURN, 0x4000 }, { VK_BACK, 0x2000 } };
+      { 'T', 0x1000 }, { 'Q', 0x8000 }, { VK_TAB, 0x1 }, { VK_ESCAPE, 0x8 }, { VK_RETURN, 0x4000 }, { VK_BACK, 0x2000 } };
     for (unsigned i = 0; i < sizeof kmap / sizeof *kmap; i++) if (key(kmap[i].vk)) m |= kmap[i].bit;
-    if (g_cap) { if (key(VK_LBUTTON)) m |= 0x200; if (key(VK_RBUTTON)) m |= 0x100; }
+    if (g_cap) { if (!capture_click && key(VK_LBUTTON)) m |= 0x200; if (key(VK_RBUTTON)) m |= 0x100; }
     if (key('A')) sx -= 127; if (key('D')) sx += 127; if (key('W')) sy -= 127; if (key('S')) sy += 127;
   }
   g_pad_rx = g_pad_ry = 0;
@@ -80,7 +83,12 @@ unsigned plat_buttons(u8* lx, u8* ly) {
 void plat_look(int* dx, int* dy) {
   int x = 0, y = 0; rtv_script_mouse(&x, &y);
   if (g_cap && GetForegroundWindow() == g_hwnd) { POINT p; if (GetCursorPos(&p)) { x += p.x - g_center.x; y += p.y - g_center.y; SetCursorPos(g_center.x, g_center.y); } }
-  x += g_pad_rx / 2048; y -= g_pad_ry / 2048;   // right stick: up to ~16 counts per game frame
+  static u64 last;
+  u64 now = now_us();
+  float frames = last ? fminf(4.f,(now-last)*0.000060f) : 1.f;
+  last = now;
+  x += (int)lrintf(g_pad_rx * frames / 2048.f);
+  y -= (int)lrintf(g_pad_ry * frames / 2048.f);
   *dx = x; *dy = y;
 }
 #endif

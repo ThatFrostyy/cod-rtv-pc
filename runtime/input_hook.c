@@ -1,24 +1,56 @@
-// Post-hook on the game's gameplay pad decoder (f_08a4362c): it fills a float input-state object (a0) with the stick and per-button states.
-#include "rtv_hle.h"
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-extern unsigned g_present_count;
-void __real_f_08a4362c(CPU* c);
-void __wrap_f_08a4362c(CPU* c) {
-  u32 self = c->r[4];
-  __real_f_08a4362c(c);
-  static int init; static u32 off[8]; static float val[8]; static int n; static unsigned from, to;
-  if (!init) { init = 1; const char* e = getenv("RTV_PADSET"); if (e) { char* q; from = (unsigned)strtoul(e, &q, 10); to = (unsigned)strtoul(q + 1, &q, 10); while (*q == ':' && n < 8) { off[n] = (u32)strtoul(q + 1, &q, 16); val[n] = strtof(q + 1, &q); n++; } } }
-  if (n && g_present_count >= from && g_present_count < to) for (int i = 0; i < n; i++) memcpy(gptr(self + off[i]), &val[i], 4);
+#include "ge.h"
+
+// Only the local player's input decoder should consume host movement.
+// Give the stock ramp a direction so it sets the normal sign and state,
+// then replace its magnitude before f_088355e4 applies the turn.
+static u32 axes;
+static int dx, dy;
+void __real_f_08836d44(CPU *c);
+void __wrap_f_08836d44(CPU *c) {
+  u32 out = A1;
+  __real_f_08836d44(c);
+  axes = out;
+  plat_look(&dx,&dy);
+  if (dx) ST32(out+4,fb(dx > 0 ? 1.f : -1.f));
+  if (dy) ST32(out+12,fb(dy > 0 ? -1.f : 1.f));
 }
 
-void __real_f_08836d44(CPU* c);
-void __wrap_f_08836d44(CPU* c) {
-  u32 a0 = c->r[4], out = c->r[5];
-  __real_f_08836d44(c);
-  static int init; static unsigned from, to; if (!init) { init = 1; const char* e = getenv("RTV_LOOKDBG"); if (e) sscanf(e, "%u:%u", &from, &to); }
-  { static int ai; static unsigned af, at; static float ay, ap; if (!ai) { ai = 1; const char* e = getenv("RTV_AXIS"); if (e) sscanf(e, "%u:%u:%f:%f", &af, &at, &ay, &ap); }
-    if (at && g_present_count >= af && g_present_count < at) { memcpy(gptr(out + 4), &ay, 4); memcpy(gptr(out + 12), &ap, 4); } }
-  if (to && g_present_count >= from && g_present_count < to) { float f[6]; memcpy(f, gptr(out), 24); fprintf(stderr, "LOOKDBG p=%u a0=%08x out=%08x [%g %g %g %g %g %g]\n", g_present_count, a0, out, f[0], f[1], f[2], f[3], f[4], f[5]); }
+// Supply unit input immediately after the digital acceleration ramp.
+// The remainder of the game update applies inversion, aim slowdown,
+// weapon modifiers and input locks. Preserve those factors on both axes.
+void __real_f_08835b04(CPU *c);
+void __wrap_f_08835b04(CPU *c) {
+  u32 self=A0;
+  __real_f_08835b04(c);
+  if (axes!=self+0x114) return;
+  if (dx) ST32(axes+4,fb(dx>0 ? 1.f : -1.f));
+  if (dy) ST32(axes+12,fb(dy>0 ? -1.f : 1.f));
+}
+
+void __real_f_0883296c(CPU *c);
+void __wrap_f_0883296c(CPU *c) {
+  u32 self = A0;
+  axes = 0;
+  __real_f_0883296c(c);
+  if (axes != self + 0x114 || (!dx && !dy)) return;
+  static float sensitivity;
+  if (!sensitivity) {
+    const char *env = getenv("RTV_SENSITIVITY");
+    float s = env ? strtof(env,NULL) : 1.f;
+    sensitivity = (s > 0 && s <= 20 ? s : 1.f) / 16.f;
+  }
+  // f_08830d80 maps Turn Assist to degrees/sec (+10c), consumed
+  // downstream in f_088355e4. Turn/Look Speed sets seconds to reach
+  // full stick speed (+110). Use its reciprocal for relative input,
+  // normalized to the default slider position (1.15 s).
+  float ramp = bf(LD32(self+0x110));
+  float dt = bf(LD32(self+0x54));
+  float speed = ramp>0.f ? 1.15f/ramp : 1.f;
+  float scale = sensitivity * speed / fmaxf(0.25f, dt*60.f);
+  if (dx) ST32(axes+4,fb(bf(LD32(axes+4))*fabsf((float)dx)*scale));
+  if (dy) ST32(axes+12,fb(bf(LD32(axes+12))*fabsf((float)dy)*scale));
+  if (getenv("RTV_LOOKDBG"))
+    rtv_log("look %u delta %d %d axes %g %g dt %g assist %g ramp %g invert %d toggle %d target %d crosshair %d\n",
+            g_present_count,dx,dy,bf(LD32(axes+4)),bf(LD32(axes+12)),dt,
+            bf(LD32(self+0x10c)),ramp,LD8(self+0x6a),LD8(self+0x6c),LD8(self+0x50),LD8(self+0x51));
 }

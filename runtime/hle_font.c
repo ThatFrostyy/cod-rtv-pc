@@ -98,7 +98,7 @@ static void cov_line(Cov* C, float x0, float y0, float x1, float y1) {
 static void flatten_contour(Cov* C, Pt* p, int n) {   // p[0..n) closed contour with TrueType on/off semantics
   if (n < 2) return; Pt st; int s0 = 0;
   if (p[0].on) st = p[0]; else if (p[n - 1].on) { st = p[n - 1]; n--; } else { st = (Pt){ (p[0].x + p[n - 1].x) / 2, (p[0].y + p[n - 1].y) / 2, 1 }; s0 = -1; }
-  Pt cur = st; Pt ctrl; int have = 0;
+  Pt cur = st; Pt ctrl = st; int have = 0;
   for (int i = s0 < 0 ? 0 : 1; i <= n; i++) {
     Pt q = (i == n) ? st : p[i % n]; if (i == n && s0 >= 0) { q = st; }
     if (i == n && s0 < 0) q = st;
@@ -193,3 +193,19 @@ H(sceFontGetCharGlyphImage) {   // (font, charCode, SceFontGlyphImage*)
 }
 static const HleReg regs[] = { R(sceFontNewLib),R(sceFontDoneLib),R(sceFontGetNumFontList),R(sceFontGetFontList),R(sceFontOpen),R(sceFontClose),R(sceFontGetFontInfo),R(sceFontGetCharInfo),R(sceFontGetCharGlyphImage) };
 void hle_font_register(void) { hle_add(regs, sizeof regs / sizeof *regs); }
+
+// The multiplayer scoreboard passes a null font to both draw and measure.
+// Use the same default font lookup as the draw routine (088eb1fc).
+void f_089df758(CPU *c);
+void __real_f_0898d764(CPU *c);
+void __wrap_f_0898d764(CPU *c) {
+  if (!A0) {
+    CPU saved = *c;
+    f_089df758(c);
+    u32 font = c->r[2];
+    *c = saved;
+    if (!font) { c->f[0] = 0; return; }
+    A0 = font;
+  }
+  __real_f_0898d764(c);
+}
