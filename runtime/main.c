@@ -1,7 +1,25 @@
 #include "rtv_hle.h"
+#ifdef _WIN32
+#include <windows.h>
+#endif
 void hle_init(void);
 int main(int argc, char** argv) {
   const char* img = argc > 1 ? argv[1] : "data/image_08810000.bin";
+#ifdef _WIN32
+  if (argc==1) {
+    wchar_t path[MAX_PATH];
+    DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH);
+    if (n && n<MAX_PATH) {
+      wchar_t *slash=wcsrchr(path,L'\\');
+      if (slash) { *slash=0; SetCurrentDirectoryW(path); }
+    }
+    if (GetFileAttributesA("runtime/image_08810000.bin")!=INVALID_FILE_ATTRIBUTES) {
+      extern const char *g_disc_root;
+      g_disc_root="runtime";
+      img="runtime/image_08810000.bin";
+    }
+  }
+#endif
   extern const char* g_image_path; g_image_path = img;
   extern const char* g_disc_root; if (argc > 2) g_disc_root = argv[2];
   mem_init();

@@ -59,10 +59,13 @@ python3 tools/pack_windows.py
 The script rebuilds `build-win/rtv.exe`, packages the files and verifies the ZIP before replacing the previous
 archive at **`port/dist/RTV-Windows-x64.zip`**. To configure a new build tree first, see [Build](#build).
 
-On 64-bit Windows, right-click the ZIP, select **Extract All**, and open the **RTV** folder in a writable
-location. Keep `rtv.exe`, `data` and `extracted` together. Double-click `rtv.exe` for single player or
-`Multiplayer.cmd` for two players. A packaged build needs no compiler, Python, Wine or separate FFmpeg
-installation on Windows. Keep `savedata` when upgrading.
+The same command also prepares a playable **`port/dist/RTV/`** folder.
+The ZIP contains the executable, a quick guide and one `runtime/` directory with game
+data, fonts and licenses. Saves stay in `savedata/` beside the executable and are never packed.
+
+Extract the whole ZIP to a writable location. On 64-bit Windows open **rtv.exe**.
+On Linux open a terminal in the extracted RTV folder and run **`wine rtv.exe`**.
+Both modes use this executable. Keep the runtime folder beside it when moving the game.
 
 ## Play with a Windows friend
 
@@ -72,21 +75,15 @@ The port has no public matchmaking or authentication. Keep the game off the publ
 1. Exchange **IPv4 addresses**. On Windows run `ipconfig` in Command Prompt. On Linux use `ip -4 addr`.
    Pick the active LAN adapter, or use the two VPN addresses when playing remotely. Each player enters
    **the other computer's address**, without a port. `127.0.0.1` only works on one computer.
-2. **Linux host** — from `port/`, replace `192.168.1.42` with your friend's Windows address and run
-   ```sh
-   RTV_PLAYER=1 RTV_NAME=Host RTV_PEER=192.168.1.42 sh tools/run_wine.sh
-   ```
-   A Windows host can instead run `Multiplayer.cmd`, choose **1**, and enter the friend's address.
-3. **Windows friend** — run `Multiplayer.cmd`, choose **2**, then enter the host's Linux or Windows address.
-   For example, if the host is `192.168.1.20`, the friend enters `192.168.1.20`.
-4. The host selects **Multiplayer → Create Game**. Start with **Brecourt → Deathmatch**.
-   The friend selects **Multiplayer → Join Game** and chooses the host. Once both names appear,
+2. Both players open **rtv.exe** and select **Multiplayer**. In the Windows dialog choose
+   **Host** on one PC and **Guest** on the other. Enter the other player's IPv4 and click **Continue**.
+3. The host selects **Create Game**. Start with **Brecourt → Deathmatch**.
+   The friend selects **Join Game** and chooses the host. Once both names appear,
    the host presses **Enter** to launch.
 
 ### If the lobby stays empty
 
-- Check both IPs, the two different player numbers, and that each person started the multiplayer launcher
-  or command. Close stale game instances before restarting. A guest Wi-Fi network may isolate devices.
+- Check both IPs and make sure one player chose Host and the other Guest. Close stale game instances before restarting. A guest Wi-Fi network may isolate devices.
 - Allow the game through the firewall on the trusted network. For Brecourt the host receives **UDP 19001
   and 20100** and the friend receives **UDP 19002 and 40100**. Restrict access to the other player's IP.
 - Two local Linux clients reached a Brecourt match. Separate PCs, Windows-to-Linux and VPN play are

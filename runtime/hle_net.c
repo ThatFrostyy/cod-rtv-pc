@@ -59,6 +59,31 @@ static Sock bind_port(int type,u16 port) {
   if (bind(fd,(struct sockaddr*)&a,sizeof a)) { close_fd(fd); return BAD; }
   return fd;
 }
+#ifdef _WIN32
+extern HWND rtv_game_window(void);
+static INT_PTR CALLBACK setup(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
+  static char address[16];
+  if (msg==WM_INITDIALOG) {
+    CheckRadioButton(dlg,201,202,200+mac[5]);
+    SendDlgItemMessageA(dlg,203,EM_SETLIMITTEXT,15,0);
+    SetDlgItemTextA(dlg,203,address);
+    SetFocus(GetDlgItem(dlg,203));
+    return FALSE;
+  }
+  if (msg!=WM_COMMAND) return FALSE;
+  if (LOWORD(w)==IDCANCEL) { EndDialog(dlg,0); return TRUE; }
+  if (LOWORD(w)!=IDOK) return FALSE;
+  GetDlgItemTextA(dlg,203,address,sizeof address);
+  if (inet_pton(AF_INET,address,&peer_ip)!=1 || !peer_ip || ntohl(peer_ip)>=0xe0000000u) {
+    MessageBoxA(dlg,"Enter the other player's IPv4 address, e.g. 192.168.1.42.",
+                "Invalid address",MB_ICONWARNING);
+    SetFocus(GetDlgItem(dlg,203));
+    return TRUE;
+  }
+  EndDialog(dlg,IsDlgButtonChecked(dlg,202)==BST_CHECKED ? 2 : 1);
+  return TRUE;
+}
+#endif
 static int init(void) {
   if (control!=BAD) return 1;
 #ifdef _WIN32
@@ -66,10 +91,20 @@ static int init(void) {
   if (!ready) { WSADATA data; if (WSAStartup(MAKEWORD(2,2),&data)) return 0; ready=1; }
 #endif
   const char *ip=getenv("RTV_PEER");
-  if (!ip) ip="127.0.0.1";
-  if (inet_pton(AF_INET,ip,&peer_ip)!=1) return 0;
+#ifdef _WIN32
+  if (!ip && !getenv("RTV_PLAYER")) {
+    INT_PTR role=DialogBoxA(GetModuleHandleA(NULL),MAKEINTRESOURCEA(102),rtv_game_window(),setup);
+    if (role<1) return 0;
+    mac[5]=role;
+    _putenv_s("RTV_NAME",role==2 ? "Guest" : "Host");
+  } else
+#endif
+  {
+    if (!ip) ip="127.0.0.1";
+    if (inet_pton(AF_INET,ip,&peer_ip)!=1) return 0;
+    mac[5]=getenv("RTV_PLAYER") && !strcmp(getenv("RTV_PLAYER"),"2") ? 2 : 1;
+  }
   local_ip=peer_ip==htonl(INADDR_LOOPBACK) ? peer_ip : htonl(INADDR_ANY);
-  mac[5]=getenv("RTV_PLAYER") && !strcmp(getenv("RTV_PLAYER"),"2") ? 2 : 1;
   memcpy(peer,mac,6); peer[5]=3-mac[5];
   control=bind_port(SOCK_DGRAM,htons(19000+mac[5]));
   if (control==BAD) return 0;

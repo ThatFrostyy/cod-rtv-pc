@@ -16,14 +16,14 @@ def main():
     subprocess.run(["cmake", "--build", "build-win"], cwd=ROOT, check=True)
     files = {
         "rtv.exe": ROOT / "build-win/rtv.exe",
-        "data/image_08810000.bin": ROOT / "data/image_08810000.bin",
-        "data/font.ttf": ROOT / "data/font.ttf",
-        "LICENSE.txt": ROOT / "LICENSE",
-        "README.md": ROOT / "README.md",
+        "runtime/image_08810000.bin": ROOT / "data/image_08810000.bin",
+        "runtime/font.ttf": ROOT / "data/font.ttf",
+        "runtime/licenses/LICENSE.txt": ROOT / "LICENSE",
+        "START-HERE.txt": ROOT / "tools/windows/START-HERE.txt",
     }
-    for name in ("Multiplayer.cmd", "START-HERE.txt", "Liberation-Sans-LICENSE.txt",
+    for name in ("Liberation-Sans-LICENSE.txt",
                  "FFmpeg-LGPL-2.1.txt"):
-        files[name] = ROOT / "tools/windows" / name
+        files["runtime/licenses/" + name] = ROOT / "tools/windows" / name
     for name in ("lua.res", "system.res", "loc/eng.res", "levels/multiplayer/mp1_brecourt.res"):
         if not (USR / name).is_file():
             raise SystemExit(f"Missing extracted game file: {USR / name}")
@@ -32,14 +32,14 @@ def main():
         if path.is_symlink() or any(part.startswith(".") for part in rel.parts):
             continue
         if path.is_file():
-            files["extracted/PSP_GAME/USRDIR/" + rel.as_posix()] = path
+            files["runtime/PSP_GAME/USRDIR/" + rel.as_posix()] = path
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DIST) as tmp:
         archive = Path(tmp) / OUTPUT.name
         with ZipFile(archive, "w", ZIP_DEFLATED, compresslevel=3) as z:
             for name, path in files.items():
                 dest = "RTV/" + name
-                if name.endswith((".cmd", ".txt", ".md")):
+                if name.endswith(".txt"):
                     z.writestr(dest, path.read_text(encoding="utf-8").replace("\n", "\r\n"))
                 else:
                     z.write(path, dest)
@@ -47,6 +47,8 @@ def main():
             bad = z.testzip()
             if bad:
                 raise SystemExit(f"ZIP verification failed: {bad}")
+            # Only update packaged files. Never remove existing player saves.
+            z.extractall(DIST)
         os.replace(archive, OUTPUT)
     print(f"Verified {OUTPUT} ({OUTPUT.stat().st_size / 2**20:.1f} MiB, {len(files)} files)")
     print("Includes your game data. Keep this archive private.")

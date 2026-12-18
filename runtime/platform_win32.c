@@ -92,3 +92,7 @@ void plat_look(int* dx, int* dy) {
   *dx = x; *dy = y;
 }
 #endif
+
+#ifdef _WIN32
+HWND rtv_game_window(void) { return g_hwnd; }
+#endif
