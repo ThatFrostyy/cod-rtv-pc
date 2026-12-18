@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"/mnt/storage/CoD Roads To Victory/port/build-linux/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

@@ -1,0 +1,1196 @@
+
+---
+events:
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineSystem.cmake:12 (find_program)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_UNAME"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "uname"
+    candidate_directories:
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/jdk/bin/uname"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/uname"
+      - "/home/frostyy/.local/bin/uname"
+      - "/home/frostyy/bin/uname"
+      - "/usr/local/bin/uname"
+    found: "/usr/bin/uname"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineSystem.cmake:215 (message)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      The target system is: Windows -  - x86_64
+      The host system is: Linux - 7.3.8-201.nobara.fc44.x86_64 - x86_64
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeNinjaFindMake.cmake:5 (find_program)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_MAKE_PROGRAM"
+    description: "Program used to build from build.ninja files."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "ninja-build"
+      - "ninja"
+      - "samu"
+    candidate_directories:
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/jdk/bin/ninja-build"
+      - "/mnt/storage/re-tools/jdk/bin/ninja"
+      - "/mnt/storage/re-tools/jdk/bin/samu"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/ninja-build"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/ninja"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/samu"
+      - "/home/frostyy/.local/bin/ninja-build"
+    found: "/home/frostyy/.local/bin/ninja"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompiler.cmake:115 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:67 (_cmake_find_compiler_path)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_C_COMPILER_WITH_PATH"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-clang"
+    candidate_directories:
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-clang"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerId.cmake:541 (find_file)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerId.cmake:583 (CMAKE_DETERMINE_COMPILER_ID_WRITE)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerId.cmake:8 (CMAKE_DETERMINE_COMPILER_ID_BUILD)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:122 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "file"
+    variable: "src_in"
+    description: "Path to a file."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "CMakeCCompilerId.c.in"
+    candidate_directories:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/"
+    found: "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeCCompilerId.c.in"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerId.cmake:17 (message)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerId.cmake:64 (__determine_compiler_id_test)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:122 (CMAKE_DETERMINE_COMPILER_ID)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Compiling the C compiler identification source file "CMakeCCompilerId.c" succeeded.
+      Compiler: /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang 
+      Build flags: 
+      Id flags:  
+      
+      The output was:
+      0
+      
+      
+      Compilation of the C compiler identification source "CMakeCCompilerId.c" produced "a.exe"
+      
+      The C compiler identification is Clang, found in:
+        /mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/4.5.1/CompilerIdC/a.exe
+      
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_AR"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-ar"
+      - "llvm-ar"
+      - "x86_64-w64-mingw32-ar"
+      - "ar"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ar"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_RANLIB"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-ranlib"
+      - "llvm-ranlib"
+      - "x86_64-w64-mingw32-ranlib"
+      - "ranlib"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ranlib"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_STRIP"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-strip"
+      - "llvm-strip"
+      - "x86_64-w64-mingw32-strip"
+      - "strip"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-strip"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-llvm-strip"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-llvm-strip"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-llvm-strip"
+      - "/usr/local/bin/x86_64-w64-mingw32-llvm-strip"
+      - "/usr/bin/x86_64-w64-mingw32-llvm-strip"
+      - "/bin/x86_64-w64-mingw32-llvm-strip"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/llvm-strip"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_LINKER"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-ld.lld"
+      - "ld.lld"
+      - "x86_64-w64-mingw32-ld"
+      - "ld"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-ld.lld"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-ld.lld"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-ld.lld"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-ld.lld"
+      - "/usr/local/bin/x86_64-w64-mingw32-ld.lld"
+      - "/usr/bin/x86_64-w64-mingw32-ld.lld"
+      - "/bin/x86_64-w64-mingw32-ld.lld"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/ld.lld"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_NM"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-nm"
+      - "llvm-nm"
+      - "x86_64-w64-mingw32-nm"
+      - "nm"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-nm"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-llvm-nm"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-llvm-nm"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-llvm-nm"
+      - "/usr/local/bin/x86_64-w64-mingw32-llvm-nm"
+      - "/usr/bin/x86_64-w64-mingw32-llvm-nm"
+      - "/bin/x86_64-w64-mingw32-llvm-nm"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/llvm-nm"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_OBJDUMP"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-objdump"
+      - "llvm-objdump"
+      - "x86_64-w64-mingw32-objdump"
+      - "objdump"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-objdump"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-llvm-objdump"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-llvm-objdump"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-llvm-objdump"
+      - "/usr/local/bin/x86_64-w64-mingw32-llvm-objdump"
+      - "/usr/bin/x86_64-w64-mingw32-llvm-objdump"
+      - "/bin/x86_64-w64-mingw32-llvm-objdump"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/llvm-objdump"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_OBJCOPY"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-objcopy"
+      - "llvm-objcopy"
+      - "x86_64-w64-mingw32-objcopy"
+      - "objcopy"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-objcopy"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-llvm-objcopy"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-llvm-objcopy"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-llvm-objcopy"
+      - "/usr/local/bin/x86_64-w64-mingw32-llvm-objcopy"
+      - "/usr/bin/x86_64-w64-mingw32-llvm-objcopy"
+      - "/bin/x86_64-w64-mingw32-llvm-objcopy"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/llvm-objcopy"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_READELF"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-readelf"
+      - "llvm-readelf"
+      - "x86_64-w64-mingw32-readelf"
+      - "readelf"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-readelf"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-llvm-readelf"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-llvm-readelf"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-llvm-readelf"
+      - "/usr/local/bin/x86_64-w64-mingw32-llvm-readelf"
+      - "/usr/bin/x86_64-w64-mingw32-llvm-readelf"
+      - "/bin/x86_64-w64-mingw32-llvm-readelf"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/llvm-readelf"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_DLLTOOL"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-dlltool"
+      - "llvm-dlltool"
+      - "x86_64-w64-mingw32-dlltool"
+      - "dlltool"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-dlltool"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-llvm-dlltool"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-llvm-dlltool"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-llvm-dlltool"
+      - "/usr/local/bin/x86_64-w64-mingw32-llvm-dlltool"
+      - "/usr/bin/x86_64-w64-mingw32-llvm-dlltool"
+      - "/bin/x86_64-w64-mingw32-llvm-dlltool"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/llvm-dlltool"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_ADDR2LINE"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-addr2line"
+      - "llvm-addr2line"
+      - "x86_64-w64-mingw32-addr2line"
+      - "addr2line"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-addr2line"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-llvm-addr2line"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-llvm-addr2line"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-llvm-addr2line"
+      - "/usr/local/bin/x86_64-w64-mingw32-llvm-addr2line"
+      - "/usr/bin/x86_64-w64-mingw32-llvm-addr2line"
+      - "/bin/x86_64-w64-mingw32-llvm-addr2line"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/llvm-addr2line"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeFindBinUtils.cmake:249 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:201 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_TAPI"
+    description: "Path to a program."
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-tapi"
+      - "tapi"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-tapi"
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-tapi"
+      - "/home/frostyy/.local/bin/x86_64-w64-mingw32-tapi"
+      - "/home/frostyy/bin/x86_64-w64-mingw32-tapi"
+      - "/usr/local/bin/x86_64-w64-mingw32-tapi"
+      - "/usr/bin/x86_64-w64-mingw32-tapi"
+      - "/bin/x86_64-w64-mingw32-tapi"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/tapi"
+      - "/mnt/storage/re-tools/jdk/bin/tapi"
+      - "/home/frostyy/.local/bin/tapi"
+      - "/home/frostyy/bin/tapi"
+      - "/usr/local/bin/tapi"
+      - "/usr/bin/tapi"
+      - "/bin/tapi"
+    found: false
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Compiler/Clang-FindBinUtils.cmake:26 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:202 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_C_COMPILER_AR"
+    description: "LLVM archiver"
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-ar-23.1"
+      - "x86_64-w64-mingw32-llvm-ar-23"
+      - "x86_64-w64-mingw32-llvm-ar23"
+      - "x86_64-w64-mingw32-llvm-ar"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ar-23.1"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ar-23"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ar23"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ar"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Compiler/Clang-FindBinUtils.cmake:41 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:202 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_C_COMPILER_RANLIB"
+    description: "Generate index for LLVM archive"
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-llvm-ranlib-23.1"
+      - "x86_64-w64-mingw32-llvm-ranlib-23"
+      - "x86_64-w64-mingw32-llvm-ranlib23"
+      - "x86_64-w64-mingw32-llvm-ranlib"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ranlib-23.1"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ranlib-23"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ranlib23"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-llvm-ranlib"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Compiler/Clang-FindBinUtils.cmake:56 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCCompiler.cmake:202 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_C_COMPILER_CLANG_SCAN_DEPS"
+    description: "`clang-scan-deps` dependency scanner"
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: false
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: false
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-clang-scan-deps-23.1"
+      - "x86_64-w64-mingw32-clang-scan-deps-23"
+      - "x86_64-w64-mingw32-clang-scan-deps23"
+      - "x86_64-w64-mingw32-clang-scan-deps"
+      - "clang-scan-deps-23.1"
+      - "clang-scan-deps-23"
+      - "clang-scan-deps23"
+      - "clang-scan-deps"
+    candidate_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang-scan-deps-23.1"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang-scan-deps-23"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang-scan-deps23"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang-scan-deps"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+  -
+    kind: "find-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineRCCompiler.cmake:40 (find_program)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Platform/Windows-GNU.cmake:167 (enable_language)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Platform/Windows-Clang.cmake:293 (__windows_compiler_gnu)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Platform/Windows-Clang.cmake:305 (__windows_compiler_clang_base)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Platform/Windows-Clang-C.cmake:2 (__windows_compiler_clang)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeCInformation.cmake:48 (include)"
+      - "CMakeLists.txt:2 (project)"
+    mode: "program"
+    variable: "CMAKE_RC_COMPILER"
+    description: "RC compiler"
+    settings:
+      SearchFramework: "NEVER"
+      SearchAppBundle: "NEVER"
+      CMAKE_FIND_USE_CMAKE_PATH: true
+      CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH: true
+      CMAKE_FIND_USE_CMAKE_SYSTEM_PATH: true
+      CMAKE_FIND_USE_INSTALL_PREFIX: true
+    names:
+      - "x86_64-w64-mingw32-windres"
+      - "windres"
+    candidate_directories:
+      - "/mnt/storage/re-tools/jdk/bin/"
+      - "/mnt/storage/re-tools/llvm-mingw/bin/"
+      - "/home/frostyy/.local/bin/"
+      - "/home/frostyy/bin/"
+      - "/usr/local/bin/"
+      - "/usr/bin/"
+      - "/bin/"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/bin/"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/sbin/"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/"
+      - "/usr/local/bin/"
+      - "/usr/local/sbin/"
+      - "/usr/local/"
+      - "/bin/"
+      - "/sbin/"
+    searched_directories:
+      - "/mnt/storage/re-tools/jdk/bin/x86_64-w64-mingw32-windres"
+    found: "/mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-windres"
+    search_context:
+      ENV{PATH}:
+        - "/mnt/storage/re-tools/jdk/bin"
+        - "/mnt/storage/re-tools/llvm-mingw/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/.local/bin"
+        - "/home/frostyy/bin"
+        - "/usr/local/bin"
+        - "/usr/bin"
+        - "/bin"
+      CMAKE_INSTALL_PREFIX: "/usr/local"
+      CMAKE_SYSTEM_PREFIX_PATH:
+        - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data"
+        - "/usr/local"
+        - "/"
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerABI.cmake:123 (try_compile)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    checks:
+      - "Detecting C compiler ABI info"
+    directories:
+      source: "/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-sht0L2"
+      binary: "/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-sht0L2"
+    cmakeVariables:
+      CMAKE_C_FLAGS: ""
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+    buildResult:
+      variable: "CMAKE_C_ABI_COMPILED"
+      cached: false
+      stdout: |
+        Change Dir: '/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-sht0L2'
+        
+        Run Build Command(s): /home/frostyy/.local/bin/ninja -v cmTC_96e7f
+        [1/2] /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang   -v -MD -MT CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -MF CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj.d -o CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -c /home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeCCompilerABI.c
+        clang version 23.1.8 (https://github.com/llvm/llvm-project.git 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)
+        Target: x86_64-w64-windows-gnu
+        Thread model: posix
+        InstalledDir: /mnt/storage/re-tools/llvm-mingw/bin
+        Configuration file: /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-windows-gnu.cfg
+        Found HIP installation: /usr, version 7.1.52802
+         (in-process)
+         "/mnt/storage/re-tools/llvm-mingw/bin/clang-23" -cc1 -triple x86_64-w64-windows-gnu -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -mframe-pointer=none -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -fno-sized-deallocation -fno-use-init-array -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb "-fdebug-compilation-dir=/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-sht0L2" -v "-fcoverage-compilation-dir=/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-sht0L2" -resource-dir /mnt/storage/re-tools/llvm-mingw/lib/clang/23 -dependency-file CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj.d -MT CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -sys-header-deps -internal-isystem /mnt/storage/re-tools/llvm-mingw/lib/clang/23/include -internal-isystem /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/include -internal-isystem /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/usr/include -ferror-limit 19 -fno-use-cxa-atexit -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -exception-model=seh -faddrsig -o CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -x c /home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeCCompilerABI.c
+        clang -cc1 version 23.1.8 based upon LLVM 23.1.8 default target x86_64-unknown-linux-gnu
+        ignoring nonexistent directory "/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/usr/include"
+        #include "..." search starts here:
+        #include <...> search starts here:
+         /mnt/storage/re-tools/llvm-mingw/lib/clang/23/include
+         /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/include
+        End of search list.
+        [2/2] : && /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang  -v -Wl,-v CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -o cmTC_96e7f.exe -Wl,--out-implib,libcmTC_96e7f.dll.a -Wl,--major-image-version,0,--minor-image-version,0   && :
+        clang version 23.1.8 (https://github.com/llvm/llvm-project.git 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)
+        Target: x86_64-w64-windows-gnu
+        Thread model: posix
+        InstalledDir: /mnt/storage/re-tools/llvm-mingw/bin
+        Configuration file: /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-windows-gnu.cfg
+        Found HIP installation: /usr, version 7.1.52802
+         "/mnt/storage/re-tools/llvm-mingw/bin/ld.lld" -m i386pep -Bdynamic -o cmTC_96e7f.exe /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crt2.o /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtbegin.o -L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib -L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib -L/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows -v CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj --out-implib libcmTC_96e7f.dll.a --major-image-version 0 --minor-image-version 0 -lmingw32 /mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a -lunwind -lmoldname -lmingwex -lmsvcrt -ladvapi32 -lshell32 -luser32 -lkernel32 -lmingw32 /mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a -lunwind -lmoldname -lmingwex -lmsvcrt -lkernel32 /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtend.o
+        LLD 23.1.8 (https://github.com/llvm/llvm-project.git 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3) (compatible with GNU linkers)
+        
+      exitCode: 0
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerABI.cmake:255 (message)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Parsed C implicit include dir info: rv=done
+        found start of include info
+        found start of implicit include info
+          add: [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/include]
+          add: [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/include]
+        end of search list found
+        collapse include dir [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/include] ==> [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/include]
+        collapse include dir [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/include] ==> [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/include]
+        implicit include dirs: [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/include;/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/include]
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerABI.cmake:291 (message)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Parsed C implicit link information:
+        link line regex: [^( *|.*[/\\])(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|wild|CMAKE_LINK_STARTFILE-NOTFOUND|([^/\\]+-)?ld|collect2)[^/\\]*( |$)]
+        linker tool regex: [^[ 	]*(->|"|[0-9]+>[ 	-]*Build:[ 	0-9]+ ms[ 	]*)?[ 	]*(([^"]*[/\\])?(ld[0-9]*(|\\.[a-rt-z][a-z]*|\\.s[a-np-z][a-z]*|\\.so[a-z]+)|wild))("|,| |$)]
+        ignore line: [Change Dir: '/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-sht0L2']
+        ignore line: []
+        ignore line: [Run Build Command(s): /home/frostyy/.local/bin/ninja -v cmTC_96e7f]
+        ignore line: [[1/2] /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang   -v -MD -MT CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -MF CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj.d -o CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -c /home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeCCompilerABI.c]
+        ignore line: [clang version 23.1.8 (https://github.com/llvm/llvm-project.git 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)]
+        ignore line: [Target: x86_64-w64-windows-gnu]
+        ignore line: [Thread model: posix]
+        ignore line: [InstalledDir: /mnt/storage/re-tools/llvm-mingw/bin]
+        ignore line: [Configuration file: /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-windows-gnu.cfg]
+        ignore line: [Found HIP installation: /usr  version 7.1.52802]
+        ignore line: [ (in-process)]
+        ignore line: [ "/mnt/storage/re-tools/llvm-mingw/bin/clang-23" -cc1 -triple x86_64-w64-windows-gnu -emit-obj -disable-free -clear-ast-before-backend -disable-llvm-verifier -discard-value-names -main-file-name CMakeCCompilerABI.c -mrelocation-model pic -pic-level 2 -mframe-pointer=none -fmath-errno -ffp-contract=on -fno-rounding-math -mconstructor-aliases -funwind-tables=2 -fno-sized-deallocation -fno-use-init-array -target-cpu x86-64 -tune-cpu generic -debugger-tuning=gdb "-fdebug-compilation-dir=/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-sht0L2" -v "-fcoverage-compilation-dir=/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-sht0L2" -resource-dir /mnt/storage/re-tools/llvm-mingw/lib/clang/23 -dependency-file CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj.d -MT CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -sys-header-deps -internal-isystem /mnt/storage/re-tools/llvm-mingw/lib/clang/23/include -internal-isystem /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/include -internal-isystem /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/usr/include -ferror-limit 19 -fno-use-cxa-atexit -fgnuc-version=4.2.1 -fskip-odr-check-in-gmf -exception-model=seh -faddrsig -o CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -x c /home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeCCompilerABI.c]
+        ignore line: [clang -cc1 version 23.1.8 based upon LLVM 23.1.8 default target x86_64-unknown-linux-gnu]
+        ignore line: [ignoring nonexistent directory "/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/usr/include"]
+        ignore line: [#include "..." search starts here:]
+        ignore line: [#include <...> search starts here:]
+        ignore line: [ /mnt/storage/re-tools/llvm-mingw/lib/clang/23/include]
+        ignore line: [ /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/include]
+        ignore line: [End of search list.]
+        ignore line: [[2/2] : && /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang  -v -Wl -v CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj -o cmTC_96e7f.exe -Wl --out-implib libcmTC_96e7f.dll.a -Wl --major-image-version 0 --minor-image-version 0   && :]
+        ignore line: [clang version 23.1.8 (https://github.com/llvm/llvm-project.git 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3)]
+        ignore line: [Target: x86_64-w64-windows-gnu]
+        ignore line: [Thread model: posix]
+        ignore line: [InstalledDir: /mnt/storage/re-tools/llvm-mingw/bin]
+        ignore line: [Configuration file: /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-windows-gnu.cfg]
+        ignore line: [Found HIP installation: /usr  version 7.1.52802]
+        link line: [ "/mnt/storage/re-tools/llvm-mingw/bin/ld.lld" -m i386pep -Bdynamic -o cmTC_96e7f.exe /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crt2.o /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtbegin.o -L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib -L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib -L/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows -v CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj --out-implib libcmTC_96e7f.dll.a --major-image-version 0 --minor-image-version 0 -lmingw32 /mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a -lunwind -lmoldname -lmingwex -lmsvcrt -ladvapi32 -lshell32 -luser32 -lkernel32 -lmingw32 /mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a -lunwind -lmoldname -lmingwex -lmsvcrt -lkernel32 /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtend.o] ==> linker [/mnt/storage/re-tools/llvm-mingw/bin/ld.lld]
+        link line: [ "/mnt/storage/re-tools/llvm-mingw/bin/ld.lld" -m i386pep -Bdynamic -o cmTC_96e7f.exe /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crt2.o /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtbegin.o -L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib -L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib -L/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows -v CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj --out-implib libcmTC_96e7f.dll.a --major-image-version 0 --minor-image-version 0 -lmingw32 /mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a -lunwind -lmoldname -lmingwex -lmsvcrt -ladvapi32 -lshell32 -luser32 -lkernel32 -lmingw32 /mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a -lunwind -lmoldname -lmingwex -lmsvcrt -lkernel32 /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtend.o] ==> linker architecture flags [-m;i386pep]
+        link line: [ "/mnt/storage/re-tools/llvm-mingw/bin/ld.lld" -m i386pep -Bdynamic -o cmTC_96e7f.exe /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crt2.o /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtbegin.o -L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib -L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib -L/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows -v CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj --out-implib libcmTC_96e7f.dll.a --major-image-version 0 --minor-image-version 0 -lmingw32 /mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a -lunwind -lmoldname -lmingwex -lmsvcrt -ladvapi32 -lshell32 -luser32 -lkernel32 -lmingw32 /mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a -lunwind -lmoldname -lmingwex -lmsvcrt -lkernel32 /mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtend.o]
+          arg [/mnt/storage/re-tools/llvm-mingw/bin/ld.lld] ==> ignore
+          arg [-m] ==> ignore
+          arg [i386pep] ==> ignore
+          arg [-Bdynamic] ==> search dynamic
+          arg [-o] ==> ignore, skip following value
+          arg [cmTC_96e7f.exe] ==> skip value of -o
+          arg [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crt2.o] ==> obj [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crt2.o]
+          arg [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtbegin.o] ==> obj [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtbegin.o]
+          arg [-L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib] ==> dir [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib]
+          arg [-L/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib] ==> dir [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib]
+          arg [-L/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows] ==> dir [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows]
+          arg [-v] ==> ignore
+          arg [CMakeFiles/cmTC_96e7f.dir/CMakeCCompilerABI.c.obj] ==> ignore
+          arg [--out-implib] ==> ignore
+          arg [libcmTC_96e7f.dll.a] ==> ignore
+          arg [--major-image-version] ==> ignore
+          arg [0] ==> ignore
+          arg [--minor-image-version] ==> ignore
+          arg [0] ==> ignore
+          arg [-lmingw32] ==> lib [mingw32]
+          arg [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a] ==> lib [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a]
+          arg [-lunwind] ==> lib [unwind]
+          arg [-lmoldname] ==> lib [moldname]
+          arg [-lmingwex] ==> lib [mingwex]
+          arg [-lmsvcrt] ==> lib [msvcrt]
+          arg [-ladvapi32] ==> lib [advapi32]
+          arg [-lshell32] ==> lib [shell32]
+          arg [-luser32] ==> lib [user32]
+          arg [-lkernel32] ==> lib [kernel32]
+          arg [-lmingw32] ==> lib [mingw32]
+          arg [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a] ==> lib [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a]
+          arg [-lunwind] ==> lib [unwind]
+          arg [-lmoldname] ==> lib [moldname]
+          arg [-lmingwex] ==> lib [mingwex]
+          arg [-lmsvcrt] ==> lib [msvcrt]
+          arg [-lkernel32] ==> lib [kernel32]
+          arg [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtend.o] ==> obj [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtend.o]
+        linker tool for 'C': /mnt/storage/re-tools/llvm-mingw/bin/ld.lld -m;i386pep
+        remove lib [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a]
+        remove lib [msvcrt]
+        remove lib [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a]
+        remove lib [msvcrt]
+        collapse library dir [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib] ==> [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib]
+        collapse library dir [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib] ==> [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib]
+        collapse library dir [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows] ==> [/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows]
+        implicit libs: [mingw32;unwind;moldname;mingwex;advapi32;shell32;user32;kernel32;mingw32;unwind;moldname;mingwex;kernel32]
+        implicit objs: [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crt2.o;/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtbegin.o;/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib/crtend.o]
+        implicit dirs: [/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/lib;/mnt/storage/re-tools/llvm-mingw/x86_64-w64-mingw32/mingw/lib;/mnt/storage/re-tools/llvm-mingw/lib/clang/23/lib/windows]
+        implicit fwks: []
+      
+      
+  -
+    kind: "message-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Internal/CMakeDetermineLinkerId.cmake:41 (message)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeDetermineCompilerABI.cmake:337 (cmake_determine_linker_id)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CMakeTestCCompiler.cmake:26 (CMAKE_DETERMINE_COMPILER_ABI)"
+      - "CMakeLists.txt:2 (project)"
+    message: |
+      Running the C compiler's linker: "/mnt/storage/re-tools/llvm-mingw/bin/ld.lld" "-v"
+      LLD 23.1.8 (https://github.com/llvm/llvm-project.git 8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3) (compatible with GNU linkers)
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/Internal/CheckSourceCompiles.cmake:84 (try_compile)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CheckCSourceCompiles.cmake:103 (cmake_check_source_compiles)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/FindThreads.cmake:160 (check_c_source_compiles)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/FindThreads.cmake:226 (_threads_check_libc)"
+      - "CMakeLists.txt:18 (find_package)"
+    checks:
+      - "Performing Test CMAKE_HAVE_LIBC_PTHREAD"
+    directories:
+      source: "/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-Gs82XB"
+      binary: "/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-Gs82XB"
+    cmakeVariables:
+      CMAKE_C_FLAGS: ""
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+    buildResult:
+      variable: "CMAKE_HAVE_LIBC_PTHREAD"
+      cached: true
+      stdout: |
+        Change Dir: '/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-Gs82XB'
+        
+        Run Build Command(s): /home/frostyy/.local/bin/ninja -v cmTC_992c9
+        [1/2] /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang -DCMAKE_HAVE_LIBC_PTHREAD  -std=gnu11 -MD -MT CMakeFiles/cmTC_992c9.dir/src.c.obj -MF CMakeFiles/cmTC_992c9.dir/src.c.obj.d -o CMakeFiles/cmTC_992c9.dir/src.c.obj -c '/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-Gs82XB/src.c'
+        [2/2] : && /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang   CMakeFiles/cmTC_992c9.dir/src.c.obj -o cmTC_992c9.exe -Wl,--out-implib,libcmTC_992c9.dll.a -Wl,--major-image-version,0,--minor-image-version,0  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 && :
+        FAILED: [code=1] cmTC_992c9.exe 
+        : && /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang   CMakeFiles/cmTC_992c9.dir/src.c.obj -o cmTC_992c9.exe -Wl,--out-implib,libcmTC_992c9.dll.a -Wl,--major-image-version,0,--minor-image-version,0  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 && :
+        ld.lld: error: undefined symbol: pthread_create
+        >>> referenced by CMakeFiles/cmTC_992c9.dir/src.c.obj:(main)
+        
+        ld.lld: error: undefined symbol: pthread_detach
+        >>> referenced by CMakeFiles/cmTC_992c9.dir/src.c.obj:(main)
+        
+        ld.lld: error: undefined symbol: pthread_cancel
+        >>> referenced by CMakeFiles/cmTC_992c9.dir/src.c.obj:(main)
+        
+        ld.lld: error: undefined symbol: pthread_join
+        >>> referenced by CMakeFiles/cmTC_992c9.dir/src.c.obj:(main)
+        
+        ld.lld: error: undefined symbol: pthread_exit
+        >>> referenced by CMakeFiles/cmTC_992c9.dir/src.c.obj:(main)
+        clang: error: linker command failed with exit code 1 (use -v to see invocation)
+        ninja: build stopped: subcommand failed.
+        
+      exitCode: 1
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CheckLibraryExists.cmake:142 (try_compile)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/FindThreads.cmake:175 (check_library_exists)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/FindThreads.cmake:238 (_threads_check_lib)"
+      - "CMakeLists.txt:18 (find_package)"
+    checks:
+      - "Looking for pthread_create in pthreads"
+    directories:
+      source: "/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-HlXyhv"
+      binary: "/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-HlXyhv"
+    cmakeVariables:
+      CMAKE_C_FLAGS: ""
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+    buildResult:
+      variable: "CMAKE_HAVE_PTHREADS_CREATE"
+      cached: true
+      stdout: |
+        Change Dir: '/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-HlXyhv'
+        
+        Run Build Command(s): /home/frostyy/.local/bin/ninja -v cmTC_c6733
+        [1/2] /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang -DCHECK_FUNCTION_EXISTS=pthread_create  -std=gnu11 -MD -MT CMakeFiles/cmTC_c6733.dir/CheckFunctionExists.c.obj -MF CMakeFiles/cmTC_c6733.dir/CheckFunctionExists.c.obj.d -o CMakeFiles/cmTC_c6733.dir/CheckFunctionExists.c.obj -c '/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-HlXyhv/CheckFunctionExists.c'
+        [2/2] : && /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang   CMakeFiles/cmTC_c6733.dir/CheckFunctionExists.c.obj -o cmTC_c6733.exe -Wl,--out-implib,libcmTC_c6733.dll.a -Wl,--major-image-version,0,--minor-image-version,0  -lpthreads  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 && :
+        FAILED: [code=1] cmTC_c6733.exe 
+        : && /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang   CMakeFiles/cmTC_c6733.dir/CheckFunctionExists.c.obj -o cmTC_c6733.exe -Wl,--out-implib,libcmTC_c6733.dll.a -Wl,--major-image-version,0,--minor-image-version,0  -lpthreads  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 && :
+        lld: error: unable to find library -lpthreads
+        clang: error: linker command failed with exit code 1 (use -v to see invocation)
+        ninja: build stopped: subcommand failed.
+        
+      exitCode: 1
+  -
+    kind: "try_compile-v1"
+    backtrace:
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/CheckLibraryExists.cmake:142 (try_compile)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/FindThreads.cmake:175 (check_library_exists)"
+      - "/home/frostyy/.local/lib/python3.14/site-packages/cmake/data/share/cmake-4.5/Modules/FindThreads.cmake:239 (_threads_check_lib)"
+      - "CMakeLists.txt:18 (find_package)"
+    checks:
+      - "Looking for pthread_create in pthread"
+    directories:
+      source: "/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-rbrubo"
+      binary: "/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-rbrubo"
+    cmakeVariables:
+      CMAKE_C_FLAGS: ""
+      CMAKE_C_FLAGS_DEBUG: "-g"
+      CMAKE_EXE_LINKER_FLAGS: ""
+    buildResult:
+      variable: "CMAKE_HAVE_PTHREAD_CREATE"
+      cached: true
+      stdout: |
+        Change Dir: '/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-rbrubo'
+        
+        Run Build Command(s): /home/frostyy/.local/bin/ninja -v cmTC_b4f69
+        [1/2] /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang -DCHECK_FUNCTION_EXISTS=pthread_create  -std=gnu11 -MD -MT CMakeFiles/cmTC_b4f69.dir/CheckFunctionExists.c.obj -MF CMakeFiles/cmTC_b4f69.dir/CheckFunctionExists.c.obj.d -o CMakeFiles/cmTC_b4f69.dir/CheckFunctionExists.c.obj -c '/mnt/storage/CoD Roads To Victory/port/build-win/CMakeFiles/CMakeScratch/TryCompile-rbrubo/CheckFunctionExists.c'
+        [2/2] : && /mnt/storage/re-tools/llvm-mingw/bin/x86_64-w64-mingw32-clang   CMakeFiles/cmTC_b4f69.dir/CheckFunctionExists.c.obj -o cmTC_b4f69.exe -Wl,--out-implib,libcmTC_b4f69.dll.a -Wl,--major-image-version,0,--minor-image-version,0  -lpthread  -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32 && :
+        
+      exitCode: 0
+...
