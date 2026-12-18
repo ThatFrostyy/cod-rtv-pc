@@ -1,3 +1,0 @@
-/mnt/storage/CoD Roads To Victory/port/build-linux/CMakeFiles/rtv.dir
-/mnt/storage/CoD Roads To Victory/port/build-linux/CMakeFiles/edit_cache.dir
-/mnt/storage/CoD Roads To Victory/port/build-linux/CMakeFiles/rebuild_cache.dir

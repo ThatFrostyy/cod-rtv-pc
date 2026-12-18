@@ -1,2 +1,12 @@
 *.iso
 STATUS*.txt
+.deps/
+savedata/
+savedata-*/
+dist/
+
+/build/
+/build-*/
+/extracted/
+__pycache__/
+*.pyc
