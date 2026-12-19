@@ -52,11 +52,19 @@ void call_ind(CPU* c, u32 addr) {
     if (ciw && c->r[31] == ciw) rtv_log("CIWATCH call_ind ra=%08x -> %08x a0=%08x a1=%08x\n", ciw, addr, c->r[4], c->r[5]); }
   if (addr >= STUB_LO && addr < STUB_LO + g_stubs_n * 8) { hle_stub(c, addr & ~7u); return; }
   const FuncEntry* f = addr >= DYN_CODE_LO ? NULL : bsearch(&addr, g_func_table, g_func_table_n, sizeof(FuncEntry), cmp_addr);
-  if (!f && addr >= DYN_CODE_LO && addr < 0x0a000000u && !(addr & 3)) { rtv_interpret(c, addr); return; }
+  if (!f && addr >= DYN_CODE_LO && addr < GUEST_RAM_END && !(addr & 3)) { rtv_interpret(c, addr); return; }
   if (!f) rtv_fatal("indirect call/jump to non-function guest address %08x (ra=%08x sp=%08x)", addr, c->r[31], c->r[29]);
   f->fn(c);
 }
-void guest_bad_call(CPU* c, u32 addr) { if (addr == 0) { if (g_trace) rtv_log("call to NULL ignored\n"); return; } rtv_fatal("call to unrecovered guest code %08x (ra=%08x)", addr, c->r[31]); }
+void guest_bad_call(CPU* c, u32 addr) {
+  // The lifter truncated the allyKilled switch case after its LUI.
+  // Execute the branch and delay slot, then the common event dispatch.
+  if (addr == 0x0883c42cu) {
+    rtv_interpret(c,addr);
+    if (getenv("RTV_EVENT_DEBUG")) rtv_log("allyKilled dispatch returned\n");
+    return;
+  }
+  if (addr == 0) { if (g_trace) rtv_log("call to NULL ignored\n"); return; } rtv_fatal("call to unrecovered guest code %08x (ra=%08x)", addr, c->r[31]); }
 void guest_trap(CPU* c, u32 pc) { rtv_log("guest trap/break at %08x (ignored)\n", pc); (void)c; }
 
 u32 guest_call(CPU* c, u32 addr, u32 a0, u32 a1, u32 a2, u32 a3) {
@@ -81,7 +89,7 @@ static u32 g_after_addr; static int g_after_n, g_after_left = -1;
 static void dbg_reslibs(CPU* c) {
   u32 head = LD32(0x08b0dc0c), n0 = LD32(head), n = n0; fprintf(stderr, "RESLIBS head=%08x first=%08x\n", head, n0);
   for (int k = 0; k < 12 && n; k++) { u32 tab = LD32(n + 8); fprintf(stderr, "  node=%08x next=%08x +4=%08x +8=%08x +c=%08x", n, LD32(n), LD32(n + 4), tab, LD32(n + 12));
-    if (tab >= 0x08000000u && tab < 0x0a000000u) { u32 cnt = LD32(tab); fprintf(stderr, " count=%u base4=%08x", cnt, LD32(tab + 4)); } fprintf(stderr, "\n"); n = LD32(n); if (n == n0) break; }
+    if (tab >= 0x08000000u && tab < GUEST_RAM_END) { u32 cnt = LD32(tab); fprintf(stderr, " count=%u base4=%08x", cnt, LD32(tab + 4)); } fprintf(stderr, "\n"); n = LD32(n); if (n == n0) break; }
   { u32 h2 = LD32(0x08b0dc08), m0 = LD32(h2), m = m0; fprintf(stderr, "RESLIBS2 head=%08x first=%08x\n", h2, m0);
     for (int k = 0; k < 16 && m != h2; k++) { u32 sub = m + 8; fprintf(stderr, "  n=%08x next=%08x sub.flag10=%u sub.4=%08x sub.8=%08x\n", m, LD32(m), LD8(sub + 0x10), LD32(sub + 4), LD32(sub + 8)); 
       u32 lo = LD32(sub + 4), hi = LD32(sub + 8);
@@ -109,7 +117,7 @@ void ftrace_enter(CPU* c, u32 addr) {
   if (g_after_left < 0) { const char* e = getenv("RTV_FAFTER"); g_after_left = 0; if (e) { unsigned a = 0; int n = 0; sscanf(e, "%x:%d", &a, &n); g_after_addr = a; g_after_n = n; } }
   if (g_after_left > 0) { g_after_left--; fprintf(stderr, "AFTER f_%08x ra=%08x a0=%08x a1=%08x\n", addr, c->r[31], c->r[4], c->r[5]); }
   else if (g_after_addr && addr == g_after_addr && g_after_n) { g_after_left = g_after_n; g_after_n = 0; }
-  for (int i = 0; i < g_nwatch; i++) if (g_watch[i] == addr) { char sb[48] = ""; u32 pa = c->r[4]; if (pa >= 0x08000000u && pa < 0x0a000000u) { const u8* sp_ = g_mem + (pa & 0x3fffffff); int k = 0; for (; k < 40 && sp_[k] >= 32 && sp_[k] < 127; k++) sb[k] = (char)sp_[k]; sb[k] = 0; } fprintf(stderr, "WATCH p=%u f_%08x ra=%08x a0=%08x a1=%08x a2=%08x a3=%08x \"%s\"\n", g_present_count, addr, c->r[31], c->r[4], c->r[5], c->r[6], c->r[7], sb); } unsigned i = g_ft_i++ & (FT_N - 1); g_ft[i].addr = addr; g_ft[i].ra = c->r[31]; g_ft[i].a0 = c->r[4]; g_ft[i].a1 = c->r[5]; g_ft[i].a2 = c->r[6]; g_ft[i].a3 = c->r[7]; g_ft[i].sp = c->r[29]; }
+  for (int i = 0; i < g_nwatch; i++) if (g_watch[i] == addr) { char sb[48] = ""; u32 pa = c->r[4]; if (pa >= 0x08000000u && pa < GUEST_RAM_END) { const u8* sp_ = g_mem + (pa & 0x3fffffff); int k = 0; for (; k < 40 && sp_[k] >= 32 && sp_[k] < 127; k++) sb[k] = (char)sp_[k]; sb[k] = 0; } fprintf(stderr, "WATCH p=%u f_%08x ra=%08x a0=%08x a1=%08x a2=%08x a3=%08x \"%s\"\n", g_present_count, addr, c->r[31], c->r[4], c->r[5], c->r[6], c->r[7], sb); } unsigned i = g_ft_i++ & (FT_N - 1); g_ft[i].addr = addr; g_ft[i].ra = c->r[31]; g_ft[i].a0 = c->r[4]; g_ft[i].a1 = c->r[5]; g_ft[i].a2 = c->r[6]; g_ft[i].a3 = c->r[7]; g_ft[i].sp = c->r[29]; }
 void ftrace_dump(unsigned last) { unsigned n = g_ft_i; if (last > n) last = n; if (last > FT_N) last = FT_N;
   for (unsigned k = last; k > 0; k--) { unsigned i = (n - k) & (FT_N - 1);
     fprintf(stderr, "  f_%08x ra=%08x a0=%08x a1=%08x a2=%08x a3=%08x sp=%08x\n", g_ft[i].addr, g_ft[i].ra, g_ft[i].a0, g_ft[i].a1, g_ft[i].a2, g_ft[i].a3, g_ft[i].sp); } }

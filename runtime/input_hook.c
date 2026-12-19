@@ -5,14 +5,17 @@
 // then replace its magnitude before f_088355e4 applies the turn.
 static u32 axes;
 static int dx, dy;
+static int game_auto_target=1;
 void __real_f_08836d44(CPU *c);
 void __wrap_f_08836d44(CPU *c) {
   u32 out = A1;
   __real_f_08836d44(c);
   axes = out;
   plat_look(&dx,&dy);
-  if (dx) ST32(out+4,fb(dx > 0 ? 1.f : -1.f));
-  if (dy) ST32(out+12,fb(dy > 0 ? -1.f : 1.f));
+  // With Auto Target off, don't leave any game-generated aim correction in
+  // the look axes. Mouse/right-stick deltas are the only camera input then.
+  if (!game_auto_target || dx) ST32(out+4,fb(dx ? (dx > 0 ? 1.f : -1.f) : 0.f));
+  if (!game_auto_target || dy) ST32(out+12,fb(dy ? (dy > 0 ? -1.f : 1.f) : 0.f));
 }
 
 // Supply unit input immediately after the digital acceleration ramp.
@@ -31,6 +34,7 @@ void __real_f_0883296c(CPU *c);
 void __wrap_f_0883296c(CPU *c) {
   u32 self = A0;
   axes = 0;
+  game_auto_target=LD8(self+0x50)!=0;
   __real_f_0883296c(c);
   if (axes != self + 0x114 || (!dx && !dy)) return;
   static float sensitivity;

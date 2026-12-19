@@ -19,7 +19,6 @@ def main():
         "runtime/image_08810000.bin": ROOT / "data/image_08810000.bin",
         "runtime/font.ttf": ROOT / "data/font.ttf",
         "runtime/licenses/LICENSE.txt": ROOT / "LICENSE",
-        "START-HERE.txt": ROOT / "tools/windows/START-HERE.txt",
     }
     for name in ("Liberation-Sans-LICENSE.txt",
                  "FFmpeg-LGPL-2.1.txt"):

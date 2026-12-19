@@ -9,36 +9,63 @@ Linux binary (for debugging) and a Windows `.exe` that also runs under Wine.
 ## Status
 | Area | State |
 |---|---|
-| Single-player (Altavilla) | Plays; world, HUD, menus, lighting render correctly (~60 fps with the GL path) |
+| Single-player (Altavilla) | Tested through the machine-gun nest checkpoint and Panzer encounter; ~60 fps with the GL path |
+| Level streaming | 40 MiB guest memory pool; the earlier 32 MiB limit ran out during MG42 animation loading |
 | Graphics | Software rasteriser + optional OpenGL (EGL/WGL) accelerator; `RTV_SOFTWARE=1` forces software |
 | Sound effects | SAS ADPCM mixer, ALSA (Linux) / waveOut (Windows) |
 | Music | ATRAC3+ streaming through FFmpeg |
 | Cutscenes | PSMF demux, 480×272 H.264 video and ATRAC3+ audio |
-| Mouse look | Relative movement and XInput right stick in the default control scheme |
+| Mouse look | Relative movement and XInput right stick; PC build forces the alternate action scheme |
 | Saves | Automatic slot selection, persistent local files |
-| Multiplayer | Experimental two-player ad hoc emulation. Tested on loopback in Brecourt |
+| Multiplayer | Experimental two-player ad hoc emulation. Tested LAN broadcast with two local clients in Brecourt |
 
 ## Controls (Windows build)
-Click to capture the mouse. Press F1 or switch windows to release it. Use the default in-game control scheme.
+Press **F3** to open **RTV Settings**. It offers 960×544 and 1280×720 window sizes, a 1920×1080 Full HD
+borderless mode when supported by the display, and borderless fullscreen at the desktop resolution. The image keeps its aspect ratio
+with black bars where needed. Smooth scaling is enabled by default; the filter can be switched to nearest
+neighbor for sharp pixels. Full HD output alone only enlarges the PSP's 480×272 image. **Internal render
+resolution** renders supported 3D scenes at 2x, 3x or 4x the native resolution before presenting them,
+which improves geometry edges and fine geometric detail. PSP texture art keeps its original detail. This option
+needs OpenGL acceleration; if the renderer cannot start or allocate the selected size it logs a fallback
+to native resolution. Higher scales use more GPU memory and can reduce frame rate, so use Native for the
+smoothest performance on slower hardware. The existing smooth/nearest filter still controls how the final
+image is scaled to the window.
+
+Use the visible `<` and `>` buttons to cycle settings; changes save automatically to `rtv.ini` beside the
+executable. Click the game to capture the mouse; pressing the configured release key or switching windows
+releases it. The game uses its alternate action scheme internally so face buttons are actions rather than
+camera directions.
 
 | Action | Input |
 |---|---|
 | Move and look | WASD and mouse, or both XInput sticks |
 | Fire and aim | Left and right mouse buttons |
-| Reload, interact/switch, grenade | R, E, G |
-| Stance | C or Ctrl |
+| Reload, interact/pick up, grenade | R, E, G |
+| Cycle weapon | 1 = previous; 2 or 3 = next |
+| Stance | Up arrow, C or Ctrl |
 | Objectives and pause | Tab and Esc |
 | Menu navigation, accept and back | Arrows, Enter and Backspace |
-| PSP triangle and square | T and Q |
 
-Menus display keyboard shortcuts. Control Schemes is disabled in both Options menus so the PC bindings stay on
-the default layout. The first click captures without firing.
+Menus display keyboard shortcuts. Control Schemes is disabled in both Options menus. E interacts and picks
+things up; number keys switch weapons without triggering the contextual interaction. The first click captures
+without firing.
 
 Open **Game Options** in the main menu or pause menu. Use the arrows to change settings and Enter to save.
 Turn/Look Speed controls relative mouse sensitivity. Turn Assist scales the game's turn rate. Invert Aim
 reverses vertical movement and Iron Toggle switches right-click between hold and toggle. Auto Target and
-Allow Crosshairs use the game's own targeting and HUD settings. `RTV_SENSITIVITY` is an optional extra
-multiplier (default 1).
+Allow Crosshairs use the game's own targeting and HUD settings. Mouse look follows Turn/Look Speed,
+Turn Assist, and Invert Aim. Disabling Auto Target also disables the game's aim correction while aiming;
+mouse movement still turns the camera normally. Holding right mouse slows movement while aiming.
+`RTV_SENSITIVITY` is an
+optional extra mouse sensitivity multiplier (default 1).
+
+## Crash logs
+
+The game writes **`rtv.log`** beside `rtv.exe` (or the Linux executable). It records startup details,
+renderer and internal resolution, runtime errors, and crash information when the process catches a fatal
+error. At the next launch, the prior log is kept as **`rtv.previous.log`**. If the game closes unexpectedly,
+send both files from the game folder with a short note about what you were doing. The folder needs to be
+writable for the logs to be created.
 
 ## Campaign saves
 
@@ -60,7 +87,7 @@ The script rebuilds `build-win/rtv.exe`, packages the files and verifies the ZIP
 archive at **`port/dist/RTV-Windows-x64.zip`**. To configure a new build tree first, see [Build](#build).
 
 The same command also prepares a playable **`port/dist/RTV/`** folder.
-The ZIP contains the executable, a quick guide and one `runtime/` directory with game
+The ZIP contains the executable and one `runtime/` directory with game
 data, fonts and licenses. Saves stay in `savedata/` beside the executable and are never packed.
 
 Extract the whole ZIP to a writable location. On 64-bit Windows open **rtv.exe**.
@@ -69,25 +96,25 @@ Both modes use this executable. Keep the runtime folder beside it when moving th
 
 ## Play with a Windows friend
 
-Use the same trusted LAN or a private VPN with direct connectivity between the two computers.
-The port has no public matchmaking or authentication. Keep the game off the public internet.
+Use the same build on both PCs and connect to the same trusted local network.
+Discovery uses IPv4 broadcasts. The game has no public matchmaking or authentication.
 
-1. Exchange **IPv4 addresses**. On Windows run `ipconfig` in Command Prompt. On Linux use `ip -4 addr`.
-   Pick the active LAN adapter, or use the two VPN addresses when playing remotely. Each player enters
-   **the other computer's address**, without a port. `127.0.0.1` only works on one computer.
-2. Both players open **rtv.exe** and select **Multiplayer**. In the Windows dialog choose
-   **Host** on one PC and **Guest** on the other. Enter the other player's IPv4 and click **Continue**.
-3. The host selects **Create Game**. Start with **Brecourt → Deathmatch**.
-   The friend selects **Join Game** and chooses the host. Once both names appear,
-   the host presses **Enter** to launch.
+1. Open **rtv.exe** and choose **Multiplayer** on both computers.
+2. On the host choose **Create Game** and set up the match. Try **Brecourt → Deathmatch**.
+3. On the second PC choose **Join Game**. Wait a few seconds and select the listed host.
+4. Once both players appear, the host presses **Enter** to start.
 
 ### If the lobby stays empty
 
-- Check both IPs and make sure one player chose Host and the other Guest. Close stale game instances before restarting. A guest Wi-Fi network may isolate devices.
-- Allow the game through the firewall on the trusted network. For Brecourt the host receives **UDP 19001
-  and 20100** and the friend receives **UDP 19002 and 40100**. Restrict access to the other player's IP.
-- Two local Linux clients reached a Brecourt match. Separate PCs, Windows-to-Linux and VPN play are
-  experimental. Original PSP clients cannot join.
+- The current transport supports two players and discovers one host at a time.
+  Avoid guest Wi-Fi with device isolation. Broadcasts usually stay within one subnet.
+- Allow the game through the firewall on the trusted network. For Brecourt the host receives
+  UDP 19001 and 20100 and the guest receives UDP 19002 and 40100. Keep access local.
+- For a private VPN without broadcast support, set `RTV_PEER` to the other PC's IPv4
+  and `RTV_PLAYER` to `1` on the host or `2` on the guest before launching on both PCs.
+- Brecourt worked with two local Linux clients and with the Windows build under Wine hosting
+  a Linux client on the same machine. Separate PCs, native Windows and VPN play remain unverified.
+  One longer test exited with an out-of-memory error on the host. A repeat run passed.
 
 ### Test both sides locally
 
@@ -99,6 +126,7 @@ RTV_PLAYER=2 RTV_NAME=Guest RTV_SAVE_DIR=savedata-2 sh tools/run_wine.sh
 ```
 
 `sh tools/test_multiplayer.sh` starts a headless Linux pair and checks matchmaking, map loading and packets.
+Use `sh tools/test_multiplayer.sh --lan` to test broadcast discovery on a trusted network.
 
 ## Requirements
 `cmake`, `ninja`, a C compiler (gcc/clang). For the `.exe`: an llvm-mingw (or mingw-w64) cross toolchain; Wine to run

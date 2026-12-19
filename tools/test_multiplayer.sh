@@ -10,11 +10,18 @@ for i in 1 2; do
   dir=$root/$i
   mkdir "$dir"
   if [ "$i" = 1 ]; then
-    keys="940:4000:6,1050:4000:6,1180:4000:6,1400:4000:6,1600:4000:6,1800:4000:6"
+    keys="940:4000:6,1050:4000:6,1180:4000:6,1500:4000:6,1800:4000:6,2100:4000:6"
   else
     keys="990:40:6,1200:4000:6,1370:4000:6,1500:4000:6,1700:4000:6,1900:4000:6"
   fi
-  RTV_PLAYER=$i RTV_PEER=127.0.0.1 RTV_SAVE_DIR="$dir" RTV_NOAUDIO=1 RTV_TRACE=1 \
+  if [ "${1:-}" = "--lan" ]; then
+    unset RTV_PLAYER RTV_PEER
+    # On one PC, let Create Game release the temporary discovery port first.
+    if [ "$i" = 2 ]; then sleep 4; fi
+  else
+    export RTV_PLAYER=$i RTV_PEER=127.0.0.1
+  fi
+  RTV_SAVE_DIR="$dir" RTV_NOAUDIO=1 RTV_TRACE=1 \
   RTV_DUMP_FRAMES="$dir" RTV_DUMP_EVERY=50 \
   RTV_PRESS="300:4000:6,450:4000:6,600:4000:6,720:40:6,770:40:6,820:4000:6,$keys" \
     build-linux/rtv data/image_08810000.bin ../extracted >"$dir/log" 2>&1 &

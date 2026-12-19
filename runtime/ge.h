@@ -20,3 +20,9 @@ void plat_look(int* dx, int* dy);                                 // mouse / rig
 void ge_present_frame(void);                                // called at vblank: converts displayed framebuffer and presents
 extern unsigned g_present_count;                           // frames presented so far
 void ge_finish_render(void);
+void ge_set_render_scale(int scale);                       // 1x native through 4x internal GL rendering
+int ge_get_render_scale(void);
+void ge_mark_dirty_rect(u32 fb,u32 depth,int x0,int y0,int x1,int y1);
+void ge_mark_dirty_all(u32 fb,u32 depth);
+void ge_take_dirty_tiles(u32 fb,u32 depth,u8* tiles);
+int ge_copy_highres_frame(u8* rgba,size_t capacity,int* width,int* height);

@@ -1,16 +1,1 @@
 101 ICON "@GAME_ICON@"
-
-#include <windows.h>
-102 DIALOGEX 0, 0, 238, 108
-STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
-CAPTION "Roads to Victory - Multiplayer"
-FONT 9, "Segoe UI"
-BEGIN
-    LTEXT "Connect over a trusted LAN or private VPN.", -1, 10, 8, 220, 12
-    AUTORADIOBUTTON "&Host (Create Game)", 201, 10, 26, 105, 14, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "&Guest (Join Game)", 202, 121, 26, 106, 14
-    LTEXT "Other player's &IPv4", -1, 10, 51, 85, 12
-    EDITTEXT 203, 99, 48, 128, 16, ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP
-    DEFPUSHBUTTON "Continue", IDOK, 99, 80, 62, 18
-    PUSHBUTTON "Cancel", IDCANCEL, 166, 80, 61, 18
-END

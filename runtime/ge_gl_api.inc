@@ -33,11 +33,13 @@ static void (*glTexSubImage2D)(unsigned,int,int,int,int,int,unsigned,unsigned,co
 static void (*glTexParameteri)(unsigned,unsigned,int);
 static void (*glFramebufferTexture2D)(unsigned,unsigned,unsigned,unsigned,int);
 static unsigned (*glCheckFramebufferStatus)(unsigned);
+static void (*glBlitFramebuffer)(int,int,int,int,int,int,int,int,unsigned,unsigned);
 static void (*glReadPixels)(int,int,int,int,unsigned,unsigned,void*);
 static void (*glPixelStorei)(unsigned,int);
 static void (*glViewport)(int,int,int,int);
 static void (*glDisable)(unsigned);
 static void (*glEnable)(unsigned);
+static void (*glColorMask)(unsigned char,unsigned char,unsigned char,unsigned char);
 static void (*glDepthRange)(double,double);
 static void (*glDepthMask)(unsigned char);
 static void (*glDepthFunc)(unsigned);
@@ -50,7 +52,7 @@ static unsigned (*glGetError)(void);
 
 static int open_gl_context(void) {
 #ifdef _WIN64
-  // The presentation window uses GDI. Keep GL on its own hidden DC.
+  // The GE uses its own hidden DC, independent of the presentation thread.
   HMODULE lib = LoadLibraryW(L"opengl32.dll");
   if (!lib) return 0;
   HWND win = CreateWindowW(L"STATIC", L"", WS_POPUP, 0,0,1,1, NULL,NULL,NULL,NULL);
@@ -114,11 +116,13 @@ static int open_gl_context(void) {
   GL_LOAD(glTexParameteri);
   GL_LOAD(glFramebufferTexture2D);
   GL_LOAD(glCheckFramebufferStatus);
+  GL_LOAD(glBlitFramebuffer);
   GL_LOAD(glReadPixels);
   GL_LOAD(glPixelStorei);
   GL_LOAD(glViewport);
   GL_LOAD(glDisable);
   GL_LOAD(glEnable);
+  GL_LOAD(glColorMask);
   GL_LOAD(glDepthRange);
   GL_LOAD(glDepthMask);
   GL_LOAD(glDepthFunc);

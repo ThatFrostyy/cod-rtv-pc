@@ -1,22 +1,88 @@
 #include "rtv_hle.h"
+#include <pthread.h>
 #include <stdarg.h>
 #include <time.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <io.h>
 #else
 #include <sys/mman.h>
 #include <execinfo.h>
+#include <limits.h>
+#include <unistd.h>
 #endif
 
 u8* g_mem;
 int g_trace;
 
-void rtv_log(const char* fmt, ...) { va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap); fflush(stderr); }
-void rtv_fatal(const char* fmt, ...) { va_list ap; va_start(ap, fmt); fprintf(stderr, "FATAL: "); vfprintf(stderr, fmt, ap); va_end(ap); fprintf(stderr, "\n");
-#ifndef _WIN32
-  { void* bt[32]; int n = backtrace(bt, 32); backtrace_symbols_fd(bt, n, 2); }
+static FILE* g_log_file;
+#ifdef _WIN32
+static HANDLE g_log_handle=INVALID_HANDLE_VALUE;
+#else
+static int g_log_fd=-1;
 #endif
-  fflush(stderr); exit(1); }
+static pthread_mutex_t g_log_lock=PTHREAD_MUTEX_INITIALIZER;
+void rtv_log(const char* fmt, ...) {
+  va_list ap,copy; va_start(ap,fmt); va_copy(copy,ap);
+  pthread_mutex_lock(&g_log_lock);
+  vfprintf(stderr,fmt,ap); fflush(stderr);
+  if (g_log_file) { vfprintf(g_log_file,fmt,copy); fflush(g_log_file); }
+  pthread_mutex_unlock(&g_log_lock);
+  va_end(copy); va_end(ap);
+}
+
+#ifdef _WIN32
+static LONG WINAPI rtv_unhandled_exception(EXCEPTION_POINTERS* e) {
+  DWORD code=e&&e->ExceptionRecord?e->ExceptionRecord->ExceptionCode:0;
+  void* at=e&&e->ExceptionRecord?e->ExceptionRecord->ExceptionAddress:NULL;
+  if (g_log_handle!=INVALID_HANDLE_VALUE) {
+    char message[128]; int n=snprintf(message,sizeof message,
+      "\r\nCRASH: unhandled Windows exception 0x%08lx at %p\r\n",(unsigned long)code,at);
+    if (n>0) { DWORD written; WriteFile(g_log_handle,message,(DWORD)n,&written,NULL); FlushFileBuffers(g_log_handle); }
+  }
+  return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
+
+void rtv_log_init(void) {
+#ifdef _WIN32
+  wchar_t path[MAX_PATH],previous[MAX_PATH]; DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH);
+  if (n && n<MAX_PATH) {
+    wchar_t* slash=wcsrchr(path,L'\\'); if (slash) slash[1]=0; else path[0]=0;
+    if (wcslen(path)+18<MAX_PATH) {
+      wcscpy(previous,path); wcscat(previous,L"rtv.log");
+      wchar_t old[MAX_PATH]; wcscpy(old,path); wcscat(old,L"rtv.previous.log");
+      MoveFileExW(previous,old,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+      g_log_file=_wfopen(previous,L"w");
+      if (g_log_file) {
+        setvbuf(g_log_file,NULL,_IONBF,0);
+        g_log_handle=(HANDLE)_get_osfhandle(_fileno(g_log_file));
+      }
+    }
+  }
+  SetUnhandledExceptionFilter(rtv_unhandled_exception);
+#else
+  char exe[PATH_MAX],path[PATH_MAX],previous[PATH_MAX]; ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);
+  if (n>0) {
+    exe[n]=0; char* slash=strrchr(exe,'/'); if (slash) slash[1]=0; else exe[0]=0;
+    if (snprintf(path,sizeof path,"%srtv.log",exe)<(int)sizeof path &&
+        snprintf(previous,sizeof previous,"%srtv.previous.log",exe)<(int)sizeof previous) {
+      rename(path,previous); g_log_file=fopen(path,"w");
+      if (g_log_file) { setvbuf(g_log_file,NULL,_IONBF,0); g_log_fd=fileno(g_log_file); }
+    }
+  }
+#endif
+  if (g_log_file) rtv_log("\n--- RTV session started ---\n");
+}
+
+void rtv_fatal(const char* fmt, ...) {
+  char message[4096]; va_list ap; va_start(ap,fmt); vsnprintf(message,sizeof message,fmt,ap); va_end(ap);
+  rtv_log("FATAL: %s\n",message);
+#ifndef _WIN32
+  { void* bt[32]; int n=backtrace(bt,32); char** symbols=backtrace_symbols(bt,n); if (symbols) { for (int i=0;i<n;i++) rtv_log("  %s\n",symbols[i]); free(symbols); } }
+#endif
+  exit(1);
+}
 
 u64 now_us(void) {
 #ifdef _WIN32
@@ -27,8 +93,6 @@ u64 now_us(void) {
 #endif
 }
 
-#define RAM_BASE   0x08000000u
-#define RAM_SIZE   0x02000000u   // 32 MiB (PSP-1000)
 #define VRAM_BASE  0x04000000u
 #define VRAM_SIZE  0x00200000u
 #define SCRATCH    0x00010000u
@@ -42,15 +106,15 @@ static void commit(u32 a, u32 sz) { if (mprotect(g_mem + a, sz, PROT_READ|PROT_W
 
 #ifndef _WIN32
 #include <signal.h>
-#include <unistd.h>
+static void crash_write(const char* text,size_t n) {
+  write(2,text,n);
+  if (g_log_fd>=0) write(g_log_fd,text,n);
+}
 static void rtv_segv(int sg, siginfo_t* si, void* uc) {
-  (void)uc; const char* m = "\nCRASH: host fault (guest memory access outside mapped range?) addr="; write(2, m, strlen(m));
+  (void)uc; const char* m = "\nCRASH: host fault (guest memory access outside mapped range?) addr="; crash_write(m,strlen(m));
   char b[32]; unsigned long long a = (unsigned long long)si->si_addr; int n = 0; char t[24]; do { t[n++] = "0123456789abcdef"[a & 15]; a >>= 4; } while (a);
-  for (int i = 0; i < n; i++) b[i] = t[n - 1 - i]; b[n++] = '\n'; write(2, b, n);
-  { unsigned long off = (unsigned long)si->si_addr - (unsigned long)g_mem; rtv_log("guest address of fault: %08lx (thread %s)\n", off, gs_cur_name());
-    CPU* cp = gs_cpu(gs_cur()); if (cp) { for (int i = 1; i < 32; i += 4) rtv_log("r%-2d=%08x r%-2d=%08x r%-2d=%08x r%-2d=%08x\n", i, cp->r[i], i+1, cp->r[i+1], i+2, cp->r[i+2], i+3 < 32 ? i+3 : 0, i+3 < 32 ? cp->r[i+3] : 0); } }
-  { CPU* cp2 = gs_cpu(gs_cur()); if (cp2) { u32 sp = cp2->r[29]; rtv_log("sysfont cache [08b0e0ac]=%08x\n", LD32(0x08b0e0ac)); rtv_log("stack @%08x:", sp); for (int i = 0; i < 16; i++) rtv_log(" %08x", LD32(sp + i * 4)); rtv_log("\n"); } }
-  void* bt[40]; int k = backtrace(bt, 40); backtrace_symbols_fd(bt, k, 2); _exit(139); (void)sg;
+  for (int i = 0; i < n; i++) b[i] = t[n - 1 - i]; b[n++] = '\n'; crash_write(b,n);
+  void* bt[40]; int k = backtrace(bt, 40); backtrace_symbols_fd(bt, k, 2); if (g_log_fd>=0) backtrace_symbols_fd(bt,k,g_log_fd); _exit(139); (void)sg;
 }
 static void install_segv(void) { struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = rtv_segv; sa.sa_flags = SA_SIGINFO; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL); }
 #else
@@ -65,7 +129,7 @@ void mem_init(void) {
   if (g_mem == MAP_FAILED) g_mem = NULL;
 #endif
   if (!g_mem) rtv_fatal("cannot reserve guest address space");
-  commit(RAM_BASE, RAM_SIZE); commit(VRAM_BASE, VRAM_SIZE); commit(SCRATCH, SCRATCH_SZ);
+  commit(GUEST_RAM_BASE, GUEST_RAM_SIZE); commit(VRAM_BASE, VRAM_SIZE); commit(SCRATCH, SCRATCH_SZ);
   const char* t = getenv("RTV_TRACE"); g_trace = t && *t == '1';
 }
 
@@ -81,7 +145,7 @@ int load_image(const char* path) {
 typedef struct Blk { u32 addr, size; int used; char name[24]; struct Blk* next; } Blk;
 static Blk* heap_head;
 #define HEAP_LO 0x08BF0000u
-#define HEAP_HI (RAM_BASE + RAM_SIZE)
+#define HEAP_HI GUEST_RAM_END
 static void heap_init(void) {
   heap_head = calloc(1, sizeof(Blk)); heap_head->addr = HEAP_LO; heap_head->size = HEAP_HI - HEAP_LO;
 }

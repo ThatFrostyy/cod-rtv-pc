@@ -1,5 +1,4 @@
-// Two-player ad hoc transport. Default to loopback. An explicit peer IPv4
-// address selects a LAN partner. The guest never supplies a host address.
+// Two-player LAN discovery, with explicit peer overrides for tests and routed VPNs.
 #include "rtv_hle.h"
 #ifdef _WIN32
 #include <winsock2.h>
@@ -37,6 +36,9 @@ static int active, joined, busy, seen, established;
 static char group[8], remote_group[8];
 static u8 hello[2048];
 static u32 hello_len;
+static u8 advertised[2048];
+static int advertised_len=-1;
+static u64 ready_at, refresh_at;
 static u64 last, next_poll, next_send;
 static u16 port_for(int id,u16 port) { return htons(20000 + (id-1)*20000 + port%20000); }
 static struct sockaddr_in addr(u32 ip,u16 port) {
@@ -59,31 +61,37 @@ static Sock bind_port(int type,u16 port) {
   if (bind(fd,(struct sockaddr*)&a,sizeof a)) { close_fd(fd); return BAD; }
   return fd;
 }
-#ifdef _WIN32
-extern HWND rtv_game_window(void);
-static INT_PTR CALLBACK setup(HWND dlg, UINT msg, WPARAM w, LPARAM l) {
-  static char address[16];
-  if (msg==WM_INITDIALOG) {
-    CheckRadioButton(dlg,201,202,200+mac[5]);
-    SendDlgItemMessageA(dlg,203,EM_SETLIMITTEXT,15,0);
-    SetDlgItemTextA(dlg,203,address);
-    SetFocus(GetDlgItem(dlg,203));
-    return FALSE;
+static int discover, local_id, remote_id;
+static int set_role(int id) {
+  if (control!=BAD && local_id==id) return 1;
+  Sock fd=bind_port(SOCK_DGRAM,htons(19000+id));
+  if (fd==BAD) return 0;
+  int yes=1;
+  if (discover && setsockopt(fd,SOL_SOCKET,SO_BROADCAST,(const char*)&yes,sizeof yes)) {
+    close_fd(fd); return 0;
   }
-  if (msg!=WM_COMMAND) return FALSE;
-  if (LOWORD(w)==IDCANCEL) { EndDialog(dlg,0); return TRUE; }
-  if (LOWORD(w)!=IDOK) return FALSE;
-  GetDlgItemTextA(dlg,203,address,sizeof address);
-  if (inet_pton(AF_INET,address,&peer_ip)!=1 || !peer_ip || ntohl(peer_ip)>=0xe0000000u) {
-    MessageBoxA(dlg,"Enter the other player's IPv4 address, e.g. 192.168.1.42.",
-                "Invalid address",MB_ICONWARNING);
-    SetFocus(GetDlgItem(dlg,203));
-    return TRUE;
+  // The game opens its data socket before telling us Create vs Join.
+  Sock pending[COUNT];
+  for (int i=1;i<COUNT;i++) if (ep[i].used) {
+    pending[i]=bind_port(SOCK_DGRAM,port_for(id,ep[i].port));
+    if (pending[i]==BAD) {
+      for (int j=1;j<i;j++) if (ep[j].used) close_fd(pending[j]);
+      close_fd(fd); return 0;
+    }
   }
-  EndDialog(dlg,IsDlgButtonChecked(dlg,202)==BST_CHECKED ? 2 : 1);
-  return TRUE;
+  for (int i=1;i<COUNT;i++) if (ep[i].used) {
+    close_fd(ep[i].fd); ep[i].fd=pending[i];
+  }
+  if (control!=BAD) close_fd(control);
+  control=fd;
+  local_id=id;
+  remote_id=3-id;
+  if (!discover) {
+    mac[5]=id;
+    memcpy(peer,mac,6); peer[5]=remote_id;
+  }
+  return 1;
 }
-#endif
 static int init(void) {
   if (control!=BAD) return 1;
 #ifdef _WIN32
@@ -91,33 +99,36 @@ static int init(void) {
   if (!ready) { WSADATA data; if (WSAStartup(MAKEWORD(2,2),&data)) return 0; ready=1; }
 #endif
   const char *ip=getenv("RTV_PEER");
-#ifdef _WIN32
-  if (!ip && !getenv("RTV_PLAYER")) {
-    INT_PTR role=DialogBoxA(GetModuleHandleA(NULL),MAKEINTRESOURCEA(102),rtv_game_window(),setup);
-    if (role<1) return 0;
-    mac[5]=role;
-    _putenv_s("RTV_NAME",role==2 ? "Guest" : "Host");
-  } else
-#endif
-  {
+  const char *player=getenv("RTV_PLAYER");
+  discover=!ip && !player;
+  if (discover) {
+    // Keep the guest MAC stable across the initial scan and Create Game.
+    u32 instance=(u32)now_us();
+    memcpy(mac+1,&instance,4);
+    local_ip=peer_ip=0;
+    if (!set_role(2) && !set_role(1)) return 0;
+  } else {
     if (!ip) ip="127.0.0.1";
     if (inet_pton(AF_INET,ip,&peer_ip)!=1) return 0;
-    mac[5]=getenv("RTV_PLAYER") && !strcmp(getenv("RTV_PLAYER"),"2") ? 2 : 1;
+    local_ip=peer_ip==htonl(INADDR_LOOPBACK) ? peer_ip : htonl(INADDR_ANY);
+    if (!set_role(player && !strcmp(player,"2") ? 2 : 1)) return 0;
   }
-  local_ip=peer_ip==htonl(INADDR_LOOPBACK) ? peer_ip : htonl(INADDR_ANY);
-  memcpy(peer,mac,6); peer[5]=3-mac[5];
-  control=bind_port(SOCK_DGRAM,htons(19000+mac[5]));
-  if (control==BAD) return 0;
   if (!scratch) scratch=guest_alloc(2080,16,0,"adhoc");
   return scratch!=0;
 }
 static void announce(int kind,const void *data,u32 len) {
   if (control==BAD || len>sizeof hello) return;
-  u8 msg[2064]={'R','T','V',1,kind,mac[5],mode,active};
+  u8 msg[2070]={'R','T','V',2,kind,local_id,mode,active};
   memcpy(msg+8,group,8);
-  if (len) memcpy(msg+16,data,len);
-  struct sockaddr_in a=addr(peer_ip,htons(19000+peer[5]));
-  sendto(control,(const char*)msg,16+len,0,(struct sockaddr*)&a,sizeof a);
+  memcpy(msg+16,mac,6);
+  if (len) memcpy(msg+22,data,len);
+  u32 dest=peer_ip;
+  if (discover && !dest) {
+    if (kind!=1 || mode!=1 || !active) return;
+    dest=htonl(INADDR_BROADCAST);
+  }
+  struct sockaddr_in a=addr(dest,htons(19000+remote_id));
+  sendto(control,(const char*)msg,22+len,0,(struct sockaddr*)&a,sizeof a);
 }
 static void notify(CPU *c,u32 kind,const u8 *data,u32 n) {
   if (!matching || !active || !scratch) return;
@@ -145,25 +156,44 @@ void net_poll(CPU *c) {
   for (int i=0;i<8 && control!=BAD;i++) {
     struct sockaddr_in from;
     socklen_t size=sizeof from;
-    u8 msg[2064];
+    u8 msg[2070];
     int n=recvfrom(control,(char*)msg,sizeof msg,0,(struct sockaddr*)&from,&size);
     if (n<0) break;
-    if (n<16 || from.sin_addr.s_addr!=peer_ip || from.sin_port!=htons(19000+peer[5]) ||
-        memcmp(msg,"RTV\1",4) || msg[5]!=peer[5]) continue;
+    if (n<22 || (peer_ip && from.sin_addr.s_addr!=peer_ip) || from.sin_port!=htons(19000+remote_id) ||
+        memcmp(msg,"RTV\2",4) || msg[5]!=remote_id) continue;
+    if (discover && !peer_ip) {
+      if (!active || !msg[7] || memcmp(group,msg+8,8)) continue;
+      if (mode==2 && msg[4]==1 && msg[6]==1) peer_ip=from.sin_addr.s_addr;
+      else if (mode==1 && msg[4]==2 && msg[6]==2) peer_ip=from.sin_addr.s_addr;
+      else continue;
+      rtv_log("LAN: discovered player %d at %s\n",remote_id,inet_ntoa(from.sin_addr));
+    }
+    // The guest resolves HELLO by MAC against the preceding GetPeerList.
+    if (!seen) ready_at=now+150000;
+    memcpy(peer,msg+16,6);
     last=now; seen=1; memcpy(remote_group,msg+8,8);
     if (!active || memcmp(group,remote_group,8)) continue;
     int kind=msg[4];
-    if (kind==1 && !joined && mode!=1) notify(c,1,msg+16,n-16);
-    if (kind==2 && mode!=2) { joined=1; notify(c,2,msg+16,n-16); }
+    // Matching HELLO is an event. Replaying every beacon fills the
+    // original game's 17-entry pending-host array while the menu is idle.
+    if (kind==1 && !joined && mode!=1 && now>=ready_at &&
+        (now>=refresh_at || advertised_len!=n-22 || memcmp(advertised,msg+22,n-22))) {
+      refresh_at=now+1000000;
+      advertised_len=n-22;
+      memcpy(advertised,msg+22,advertised_len);
+      notify(c,1,msg+22,advertised_len);
+    }
+    if (kind==2 && mode!=2) { joined=1; notify(c,2,msg+22,n-22); }
     if (kind==6 && !established) {
       established=1; announce(7,NULL,0);
-      notify(c,6,msg+16,n-16); notify(c,7,NULL,0);
+      notify(c,6,msg+22,n-22); notify(c,7,NULL,0);
     }
     if (kind==7 && !established) { established=1; notify(c,7,NULL,0); }
-    if (kind==5 || kind==10) { joined=established=0; notify(c,kind,NULL,0); }
+    if (kind==5 || kind==10) { advertised_len=-1; if (discover) peer_ip=seen=0; joined=established=0; notify(c,kind,NULL,0); }
   }
   if (seen && now-last>5000000) {
-    seen=joined=0;
+    advertised_len=-1; seen=joined=0;
+    if (discover) peer_ip=0;
     if (established) { established=0; notify(c,8,NULL,0); }
   }
   busy=0;
@@ -202,14 +232,18 @@ H(sceNetAdhocctlGetScanInfo) {
 H(sceNetAdhocctlGetPeerList) {
   u32 len=seen && !memcmp(group,remote_group,8)?152:0;
   if (A1 && len && LD32(A0)>=len) {
-    memset(gptr(A1),0,len); snprintf(gptr(A1+4),128,"Player %u",peer[5]);
+    memset(gptr(A1),0,len); snprintf(gptr(A1+4),128,"Player %u",remote_id);
     memcpy(gptr(A1+132),peer,6); ST32(A1+140,peer_ip);
     ST32(A1+144,last); ST32(A1+148,last>>32);
   }
   ST32(A0,len); RET(0);
 }
 H(sceNetAdhocMatchingCreate) {
-  mode=A0; matching=LD32(c->r[29]); hello_len=0; joined=established=0; RET(1);
+  if (discover) {
+    if (!set_role(A0==1 ? 1 : 2)) { RET(INVALID); return; }
+    seen=peer_ip=0;
+  }
+  advertised_len=-1; mode=A0; matching=LD32(c->r[29]); hello_len=0; joined=established=0; RET(1);
 }
 static void set_hello(u32 len,u32 p) {
   hello_len=p && len<=sizeof hello ? len : 0;
@@ -234,11 +268,12 @@ static int add_endpoint(Sock fd,u16 port,u16 remote,int status) {
   close_fd(fd); return -1;
 }
 #define GET_EP() if (!A0 || A0>=COUNT || !ep[A0].used) { RET(INVALID); return; } Endpoint *e=&ep[A0]
-H(sceNetAdhocPdpCreate) { RET(add_endpoint(bind_port(SOCK_DGRAM,port_for(mac[5],A1)),A1,0,0)); }
+H(sceNetAdhocPdpCreate) { RET(add_endpoint(bind_port(SOCK_DGRAM,port_for(local_id,A1)),A1,0,0)); }
 H(sceNetAdhocPdpDelete) { GET_EP(); close_fd(e->fd); e->used=0; RET(0); }
 H(sceNetAdhocPdpSend) {
   GET_EP();
-  struct sockaddr_in a=addr(peer_ip,port_for(peer[5],A2));
+  if (!peer_ip) { RET(0); return; } // UDP sent before a guest joins is simply lost.
+  struct sockaddr_in a=addr(peer_ip,port_for(remote_id,A2));
   if (A4>65507) { RET(INVALID); return; }
   int n=sendto(e->fd,gptr(A3),A4,0,(struct sockaddr*)&a,sizeof a);
   RET(n<0?AGAIN:0);
@@ -250,24 +285,24 @@ H(sceNetAdhocPdpRecv) {
   u32 cap=LD32(A4);
   if (cap>65535) cap=65535;
   int n=recvfrom(e->fd,gptr(A3),cap,0,(struct sockaddr*)&a,&len);
-  int port=n>=0 ? ntohs(a.sin_port)-20000*peer[5] : -1;
+  int port=n>=0 ? ntohs(a.sin_port)-20000*remote_id : -1;
   if (n<0 || a.sin_addr.s_addr!=peer_ip || port<0 || port>=20000) { RET(AGAIN); return; }
   memcpy(gptr(A1),peer,6); ST16(A2,port); ST32(A4,n); RET(0);
 }
 H(sceNetAdhocPtpListen) {
-  Sock fd=bind_port(SOCK_STREAM,port_for(mac[5],A1));
+  Sock fd=bind_port(SOCK_STREAM,port_for(local_id,A1));
   if (fd!=BAD && listen(fd,4)) { close_fd(fd); fd=BAD; }
   RET(add_endpoint(fd,A1,0,1));
 }
 H(sceNetAdhocPtpOpen) {
-  Sock fd=bind_port(SOCK_STREAM,A1 ? port_for(mac[5],A1):0);
+  Sock fd=bind_port(SOCK_STREAM,A1 ? port_for(local_id,A1):0);
   RET(add_endpoint(fd,A1,A3,0));
 }
 H(sceNetAdhocPtpConnect) {
   GET_EP();
   if (e->state==4) { RET(0); return; }
   if (!e->state) {
-    struct sockaddr_in a=addr(peer_ip,port_for(peer[5],e->remote));
+    struct sockaddr_in a=addr(peer_ip,port_for(remote_id,e->remote));
     if (!connect(e->fd,(struct sockaddr*)&a,sizeof a)) { e->state=4; RET(0); return; }
     if (sockerr!=PENDING) { RET(LOST); return; }
     e->state=2;
@@ -286,7 +321,7 @@ H(sceNetAdhocPtpAccept) {
   if (fd==BAD) { RET(AGAIN); return; }
   if (a.sin_addr.s_addr!=peer_ip) { close_fd(fd); RET(AGAIN); return; }
   nonblock(fd);
-  u16 remote=ntohs(a.sin_port)-peer[5]*20000;
+  u16 remote=ntohs(a.sin_port)-remote_id*20000;
   if (A1) memcpy(gptr(A1),peer,6);
   if (A2) ST16(A2,remote);
   RET(add_endpoint(fd,e->port,remote,4));

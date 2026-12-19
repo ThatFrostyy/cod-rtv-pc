@@ -1,33 +1,344 @@
-// Win32 platform backend (also what runs under Wine): GDI window presenting the 480x272 frame, keyboard + XInput pad input.
-// FPS-style controls: WASD = move (left stick), mouse = look (click the window to capture it, F1 releases), left mouse = fire (R),
-// right mouse = aim down sights (L), R = reload, E = interact / switch weapon, G = grenade, C / Ctrl = stance, Tab = objectives (Select),
+// Win32 platform backend (also what runs under Wine): OpenGL window presenting the 480x272 frame, keyboard + XInput pad input.
+// FPS-style controls use the game's action scheme: WASD = move, mouse = look (click to capture), LMB = fire, RMB = aim,
+// R = reload, E = interact, 1 = previous and 2/3 = next weapon, G = grenade, C/Ctrl = stance; F1 releases mouse and F3 opens settings.
 // Esc = pause (Start), Enter = accept (Cross), Backspace = back (Circle), arrow keys = D-pad. XInput pads work too (right stick looks).
 #ifdef _WIN32
 #include "ge.h"
 #include <windows.h>
+#include <GL/gl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #define SCALE 2
-static HWND g_hwnd; static u8 g_frame[480 * 272 * 4]; static CRITICAL_SECTION g_cs; static volatile LONG g_ready;
-static volatile LONG g_cap, capture_click; static POINT g_center;   // mouse capture: cursor hidden, clipped to the window and re-centred every poll
+#define MAX_FRAME_W 1920
+#define MAX_FRAME_H 1088
+static HWND g_hwnd; static u8 g_frame[MAX_FRAME_W*MAX_FRAME_H*4]; static int g_frame_w=480,g_frame_h=272; static CRITICAL_SECTION g_cs; static volatile LONG g_ready;
+static volatile LONG g_cap, capture_click, g_wheel; static POINT g_center;   // capture: cursor is polled and re-centred in plat_look
 static void cap_enter(HWND h) {
   RECT cr; GetClientRect(h, &cr); POINT c = { cr.right / 2, cr.bottom / 2 }; ClientToScreen(h, &c); g_center = c;
-  MapWindowPoints(h, NULL, (POINT*)&cr, 2); ClipCursor(&cr); SetCursorPos(c.x, c.y); InterlockedExchange(&g_cap, 1); }
-static void cap_leave(void) { InterlockedExchange(&g_cap, 0); ClipCursor(NULL); }
+  MapWindowPoints(h, NULL, (POINT*)&cr, 2); ClipCursor(&cr);
+  SetCursorPos(c.x,c.y); InterlockedExchange(&g_cap,1); }
+static void cap_leave(void) {
+  InterlockedExchange(&g_cap,0); ClipCursor(NULL);
+}
+
+enum { MODE_WINDOW_960, MODE_WINDOW_1280, MODE_FULL_HD, MODE_FULLSCREEN };
+enum {
+  ID_MODE_PREV=100, ID_MODE_NEXT, ID_RENDER_PREV, ID_RENDER_NEXT,
+  ID_FILTER_PREV, ID_FILTER_NEXT, ID_RELEASE_PREV, ID_RELEASE_NEXT,
+  ID_FILTER_KEY_PREV, ID_FILTER_KEY_NEXT, ID_STATUS, ID_CLOSE
+};
+static int smooth=1, display_gl, display_mode=MODE_WINDOW_960, render_scale=1;
+static int release_key=VK_F1, filter_key=VK_F2;
+static HWND settings_hwnd, mode_value, render_value, filter_value, release_value, filter_key_value, status_text;
+static wchar_t config_path[MAX_PATH];
+static u8 display_frame[MAX_FRAME_W*MAX_FRAME_H*4];
+static GLuint display_tex; static int display_tex_w,display_tex_h;
+
+static const struct { int vk; const wchar_t* name; } hotkeys[] = {
+  {VK_F1,L"F1"},{VK_F2,L"F2"},{VK_F4,L"F4"},{VK_F5,L"F5"},{VK_F6,L"F6"},
+  {VK_F7,L"F7"},{VK_F8,L"F8"},{VK_F9,L"F9"},{VK_F10,L"F10"},{VK_F11,L"F11"},
+  {VK_F12,L"F12"},{VK_INSERT,L"Insert"},{VK_HOME,L"Home"},{VK_END,L"End"},
+  {VK_PRIOR,L"Page Up"},{VK_NEXT,L"Page Down"},{VK_PAUSE,L"Pause"}
+};
+
+static void init_config_path(void) {
+  DWORD n=GetModuleFileNameW(NULL,config_path,MAX_PATH);
+  if (!n || n>=MAX_PATH) { wcscpy(config_path,L"rtv.ini"); return; }
+  wchar_t* slash=wcsrchr(config_path,L'\\');
+  if (slash) slash[1]=0; else config_path[0]=0;
+  if (wcslen(config_path)+8<MAX_PATH) wcscat(config_path,L"rtv.ini");
+  else wcscpy(config_path,L"rtv.ini");
+}
+
+static void load_settings(void) {
+  if (!config_path[0]) init_config_path();
+  display_mode=GetPrivateProfileIntW(L"Display",L"Mode",MODE_WINDOW_960,config_path);
+  if (display_mode<MODE_WINDOW_960 || display_mode>MODE_FULLSCREEN) display_mode=MODE_WINDOW_960;
+  render_scale=GetPrivateProfileIntW(L"Display",L"RenderScale",1,config_path);
+  if (render_scale<1 || render_scale>4) render_scale=1;
+  ge_set_render_scale(render_scale);
+  smooth=GetPrivateProfileIntW(L"Display",L"Smooth",1,config_path)!=0;
+  release_key=GetPrivateProfileIntW(L"Hotkeys",L"ReleaseMouse",VK_F1,config_path);
+  filter_key=GetPrivateProfileIntW(L"Hotkeys",L"ScalingFilter",VK_F2,config_path);
+  int release_valid=0, filter_valid=0;
+  for (unsigned i=0;i<sizeof hotkeys/sizeof *hotkeys;i++) {
+    if (hotkeys[i].vk==release_key) release_valid=1;
+    if (hotkeys[i].vk==filter_key) filter_valid=1;
+  }
+  if (!release_valid) release_key=VK_F1;
+  if (!filter_valid || filter_key==release_key) filter_key=release_key==VK_F2?VK_F4:VK_F2;
+}
+
+static void save_setting(const wchar_t* section,const wchar_t* name,int value) {
+  wchar_t number[24];
+  swprintf(number,sizeof number/sizeof *number,L"%d",value);
+  WritePrivateProfileStringW(section,name,number,config_path);
+}
+
+static void fit_image(int width,int height,int source_w,int source_h,int* x,int* y,int* w,int* h) {
+  double sx=(double)width/(double)source_w, sy=(double)height/(double)source_h;
+  double scale=sx<sy?sx:sy;
+  *w=(int)((double)source_w*scale+0.5); *h=(int)((double)source_h*scale+0.5);
+  *x=(width-*w)/2; *y=(height-*h)/2;
+}
+
+static void apply_display_mode(int mode) {
+  if (mode<MODE_WINDOW_960 || mode>MODE_FULLSCREEN) return;
+  display_mode=mode;
+  HWND h=g_hwnd; if (!h) return;
+  cap_leave();
+  if (mode>=MODE_FULL_HD) {
+    SetWindowLongPtrW(h,GWL_STYLE,WS_POPUP|WS_VISIBLE);
+    MONITORINFO mi={sizeof mi};
+    HMONITOR mon=MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST);
+    GetMonitorInfoW(mon,&mi);
+    RECT r=mi.rcMonitor;
+    if (mode==MODE_FULL_HD) {
+      int mw=r.right-r.left, mh=r.bottom-r.top;
+      int w=mw<1920?mw:1920, hgt=mh<1080?mh:1080;
+      r.left+=(mw-w)/2; r.top+=(mh-hgt)/2; r.right=r.left+w; r.bottom=r.top+hgt;
+    }
+    SetWindowPos(h,HWND_TOP,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_FRAMECHANGED|SWP_SHOWWINDOW);
+  } else {
+    SetWindowLongPtrW(h,GWL_STYLE,WS_OVERLAPPEDWINDOW|WS_VISIBLE);
+    int cw=mode==MODE_WINDOW_1280?1280:960, ch=mode==MODE_WINDOW_1280?720:544;
+    RECT r={0,0,cw,ch}; AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
+    MONITORINFO mi={sizeof mi}; HMONITOR mon=MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST); GetMonitorInfoW(mon,&mi);
+    int ow=r.right-r.left, oh=r.bottom-r.top;
+    int x=mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-ow)/2;
+    int y=mi.rcWork.top+(mi.rcWork.bottom-mi.rcWork.top-oh)/2;
+    SetWindowPos(h,HWND_NOTOPMOST,x,y,ow,oh,SWP_FRAMECHANGED|SWP_SHOWWINDOW);
+  }
+  InvalidateRect(h,NULL,FALSE);
+}
+
+static int init_display(HDC dc) {
+  PIXELFORMATDESCRIPTOR fmt={0};
+  fmt.nSize=sizeof fmt;
+  fmt.nVersion=1;
+  fmt.dwFlags=PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+  fmt.iPixelType=PFD_TYPE_RGBA;
+  fmt.cColorBits=32;
+  int index=ChoosePixelFormat(dc,&fmt);
+  if (!index || !SetPixelFormat(dc,index,&fmt)) return 0;
+  HGLRC context=wglCreateContext(dc);
+  if (!context || !wglMakeCurrent(dc,context)) {
+    if (context) wglDeleteContext(context);
+    return 0;
+  }
+  glGenTextures(1,&display_tex);
+  glBindTexture(GL_TEXTURE_2D,display_tex);
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812f); // CLAMP_TO_EDGE
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);
+  glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,480,272,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+  if (glGetError()!=GL_NO_ERROR) {
+    wglMakeCurrent(NULL,NULL);
+    wglDeleteContext(context);
+    return 0;
+  }
+  display_tex_w=480; display_tex_h=272;
+  glEnable(GL_TEXTURE_2D);
+  rtv_log("Display: OpenGL scaling enabled (F3 opens settings; F2 toggles filtering by default)\n");
+  return 1;
+}
+
+static void paint_frame(HDC dc,int width,int height) {
+  if (!width || !height) return;
+  int frame_w,frame_h;
+  EnterCriticalSection(&g_cs);
+  frame_w=g_frame_w; frame_h=g_frame_h;
+  memcpy(display_frame,g_frame,(size_t)frame_w*frame_h*4);
+  LeaveCriticalSection(&g_cs);
+  int x,y,dw,dh; fit_image(width,height,frame_w,frame_h,&x,&y,&dw,&dh);
+  if (display_gl) {
+    glViewport(0,0,width,height);
+    glClearColor(0,0,0,1); glClear(GL_COLOR_BUFFER_BIT);
+    glViewport(x,height-y-dh,dw,dh);
+    int filter=smooth ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,filter);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,filter);
+    if (frame_w!=display_tex_w || frame_h!=display_tex_h) {
+      glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,frame_w,frame_h,0,GL_RGBA,GL_UNSIGNED_BYTE,display_frame);
+      display_tex_w=frame_w; display_tex_h=frame_h;
+    } else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,frame_w,frame_h,GL_RGBA,GL_UNSIGNED_BYTE,display_frame);
+    glBegin(GL_QUADS);
+    glTexCoord2f(0,0); glVertex2f(-1,1);
+    glTexCoord2f(1,0); glVertex2f(1,1);
+    glTexCoord2f(1,1); glVertex2f(1,-1);
+    glTexCoord2f(0,1); glVertex2f(-1,-1);
+    glEnd();
+    SwapBuffers(dc);
+    return;
+  }
+  BITMAPINFO bi={0};
+  bi.bmiHeader.biSize=sizeof bi.bmiHeader;
+  bi.bmiHeader.biWidth=frame_w;
+  bi.bmiHeader.biHeight=-frame_h;
+  bi.bmiHeader.biPlanes=1;
+  bi.bmiHeader.biBitCount=32;
+  for (int i=0;i<frame_w*frame_h*4;i+=4) {
+    u8 r=display_frame[i];
+    display_frame[i]=display_frame[i+2];
+    display_frame[i+2]=r;
+  }
+  RECT bounds={0,0,width,height}; FillRect(dc,&bounds,(HBRUSH)GetStockObject(BLACK_BRUSH));
+  SetStretchBltMode(dc,smooth ? HALFTONE : COLORONCOLOR);
+  if (smooth) SetBrushOrgEx(dc,0,0,NULL);
+  StretchDIBits(dc,x,y,dw,dh,0,0,frame_w,frame_h,display_frame,&bi,DIB_RGB_COLORS,SRCCOPY);
+}
+
+static HWND add_control(HWND parent,const wchar_t* type,const wchar_t* text,DWORD style,int x,int y,int w,int h,int id) {
+  HWND c=CreateWindowExW(0,type,text,WS_CHILD|WS_VISIBLE|style,x,y,w,h,parent,(HMENU)(INT_PTR)id,GetModuleHandleW(NULL),NULL);
+  if (c) SendMessageW(c,WM_SETFONT,(WPARAM)GetStockObject(DEFAULT_GUI_FONT),TRUE);
+  return c;
+}
+
+static void set_settings_status(const wchar_t* text) {
+  if (status_text) SetWindowTextW(status_text,text);
+}
+
+static int hotkey_index(int vk) {
+  for (unsigned i=0;i<sizeof hotkeys/sizeof *hotkeys;i++) if (hotkeys[i].vk==vk) return (int)i;
+  return 0;
+}
+
+static int cycle_hotkey(int current,int other,int direction) {
+  int i=hotkey_index(current), count=(int)(sizeof hotkeys/sizeof *hotkeys);
+  for (int n=0;n<count;n++) {
+    i=(i+direction+count)%count;
+    if (hotkeys[i].vk!=other) return hotkeys[i].vk;
+  }
+  return current;
+}
+
+static void create_selector(HWND parent,const wchar_t* label,int y,HWND* value,int id_prev,int id_next) {
+  add_control(parent,L"STATIC",label,0,20,y,155,24,0);
+  add_control(parent,L"BUTTON",L"<",BS_PUSHBUTTON,180,y-3,34,28,id_prev);
+  *value=add_control(parent,L"STATIC",L"",SS_CENTER|SS_CENTERIMAGE|WS_BORDER,218,y-3,154,28,0);
+  add_control(parent,L"BUTTON",L">",BS_PUSHBUTTON,376,y-3,34,28,id_next);
+}
+
+static LRESULT CALLBACK settings_proc(HWND h,UINT m,WPARAM w,LPARAM l) {
+  switch (m) {
+    case WM_CREATE: {
+      settings_hwnd=h;
+      create_selector(h,L"Display mode",32,&mode_value,ID_MODE_PREV,ID_MODE_NEXT);
+      create_selector(h,L"Internal render resolution",82,&render_value,ID_RENDER_PREV,ID_RENDER_NEXT);
+      create_selector(h,L"Scaling filter",132,&filter_value,ID_FILTER_PREV,ID_FILTER_NEXT);
+      add_control(h,L"STATIC",L"Hotkeys",0,20,174,390,22,0);
+      create_selector(h,L"Release mouse",207,&release_value,ID_RELEASE_PREV,ID_RELEASE_NEXT);
+      create_selector(h,L"Toggle scaling filter",249,&filter_key_value,ID_FILTER_KEY_PREV,ID_FILTER_KEY_NEXT);
+      static const wchar_t* modes[]={L"Window 960 x 544",L"Window 1280 x 720",L"Full HD 1920 x 1080",L"Fullscreen (desktop)"};
+      static const wchar_t* renders[]={L"Native - 480 x 272",L"2x - 960 x 544",L"3x - 1440 x 816",L"4x - 1920 x 1088"};
+      SetWindowTextW(mode_value,modes[display_mode]);
+      SetWindowTextW(render_value,renders[render_scale-1]);
+      SetWindowTextW(filter_value,smooth?L"Smooth":L"Nearest pixels");
+      SetWindowTextW(release_value,hotkeys[hotkey_index(release_key)].name);
+      SetWindowTextW(filter_key_value,hotkeys[hotkey_index(filter_key)].name);
+      status_text=add_control(h,L"STATIC",L"Use the arrows to change a setting. Higher internal resolutions render the 3D scene at more pixels and can cost FPS; GL acceleration is required.\r\nSmooth/nearest scaling still works at Native. Settings save to rtv.ini.",0,20,292,390,66,ID_STATUS);
+      add_control(h,L"BUTTON",L"Close",BS_DEFPUSHBUTTON,315,374,95,30,ID_CLOSE);
+      return 0;
+    }
+    case WM_COMMAND:
+      switch (LOWORD(w)) {
+        case ID_MODE_PREV: case ID_MODE_NEXT: {
+          int step=LOWORD(w)==ID_MODE_PREV?-1:1;
+          display_mode=(display_mode+step+4)%4; apply_display_mode(display_mode);
+          static const wchar_t* modes[]={L"Window 960 x 544",L"Window 1280 x 720",L"Full HD 1920 x 1080",L"Fullscreen (desktop)"};
+          SetWindowTextW(mode_value,modes[display_mode]); save_setting(L"Display",L"Mode",display_mode);
+          set_settings_status(L"Display mode applied and saved to rtv.ini.");
+          return 0;
+        }
+        case ID_RENDER_PREV: case ID_RENDER_NEXT: {
+          int step=LOWORD(w)==ID_RENDER_PREV?-1:1;
+          render_scale=(render_scale-1+step+4)%4+1; ge_set_render_scale(render_scale);
+          static const wchar_t* renders[]={L"Native - 480 x 272",L"2x - 960 x 544",L"3x - 1440 x 816",L"4x - 1920 x 1088"};
+          SetWindowTextW(render_value,renders[render_scale-1]); save_setting(L"Display",L"RenderScale",render_scale);
+          set_settings_status(L"Internal render resolution applied and saved.");
+          return 0;
+        }
+        case ID_FILTER_PREV: case ID_FILTER_NEXT:
+          smooth=!smooth; SetWindowTextW(filter_value,smooth?L"Smooth":L"Nearest pixels");
+          save_setting(L"Display",L"Smooth",smooth); InvalidateRect(g_hwnd,NULL,FALSE);
+          set_settings_status(L"Scaling filter applied and saved to rtv.ini.");
+          return 0;
+        case ID_RELEASE_PREV: case ID_RELEASE_NEXT: {
+          int step=LOWORD(w)==ID_RELEASE_PREV?-1:1;
+          release_key=cycle_hotkey(release_key,filter_key,step);
+          SetWindowTextW(release_value,hotkeys[hotkey_index(release_key)].name);
+          save_setting(L"Hotkeys",L"ReleaseMouse",release_key);
+          set_settings_status(L"Hotkey saved to rtv.ini beside the executable.");
+          return 0;
+        }
+        case ID_FILTER_KEY_PREV: case ID_FILTER_KEY_NEXT: {
+          int step=LOWORD(w)==ID_FILTER_KEY_PREV?-1:1;
+          filter_key=cycle_hotkey(filter_key,release_key,step);
+          SetWindowTextW(filter_key_value,hotkeys[hotkey_index(filter_key)].name);
+          save_setting(L"Hotkeys",L"ScalingFilter",filter_key);
+          set_settings_status(L"Hotkey saved to rtv.ini beside the executable.");
+          return 0;
+        }
+        case ID_CLOSE: DestroyWindow(h); return 0;
+      }
+      break;
+    case WM_KEYDOWN: if (w==VK_F3) { DestroyWindow(h); return 0; } break;
+    case WM_CLOSE: DestroyWindow(h); return 0;
+    case WM_NCDESTROY:
+      if (settings_hwnd==h) {
+        settings_hwnd=NULL; mode_value=NULL; render_value=NULL; filter_value=NULL;
+        release_value=NULL; filter_key_value=NULL; status_text=NULL;
+      }
+      break;
+  }
+  return DefWindowProcW(h,m,w,l);
+}
+
+static void show_settings(void) {
+  if (settings_hwnd) { SetForegroundWindow(settings_hwnd); return; }
+  RECT r={0,0,440,430}; AdjustWindowRect(&r,WS_CAPTION|WS_SYSMENU|WS_POPUP,FALSE);
+  RECT owner={0}; if (g_hwnd) GetWindowRect(g_hwnd,&owner);
+  int x=owner.left+(owner.right-owner.left-(r.right-r.left))/2;
+  int y=owner.top+(owner.bottom-owner.top-(r.bottom-r.top))/2;
+  settings_hwnd=CreateWindowExW(WS_EX_TOOLWINDOW,L"RTVSettingsWindow",L"RTV Settings",WS_CAPTION|WS_SYSMENU|WS_POPUP,
+    x,y,r.right-r.left,r.bottom-r.top,g_hwnd,NULL,GetModuleHandleW(NULL),NULL);
+  if (settings_hwnd) { ShowWindow(settings_hwnd,SW_SHOW); UpdateWindow(settings_hwnd); SetForegroundWindow(settings_hwnd); }
+}
+
+static void register_settings_class(void) {
+  WNDCLASSW wc; memset(&wc,0,sizeof wc); wc.lpfnWndProc=settings_proc; wc.hInstance=GetModuleHandleW(NULL);
+  wc.lpszClassName=L"RTVSettingsWindow"; wc.hCursor=LoadCursorW(NULL,MAKEINTRESOURCEW(32512)); wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
+  RegisterClassW(&wc);
+}
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
   switch (m) {
     case WM_PAINT: {
-      PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); BITMAPINFO bi; memset(&bi, 0, sizeof bi);
-      bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = 480; bi.bmiHeader.biHeight = -272; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
-      RECT rc; GetClientRect(h, &rc); static u32 bgra[480 * 272];
-      EnterCriticalSection(&g_cs); for (int i = 0; i < 480 * 272; i++) { const u8* p = g_frame + i * 4; bgra[i] = (u32)p[2] | ((u32)p[1] << 8) | ((u32)p[0] << 16); } LeaveCriticalSection(&g_cs);
-      SetStretchBltMode(dc, COLORONCOLOR); StretchDIBits(dc, 0, 0, rc.right, rc.bottom, 0, 0, 480, 272, bgra, &bi, DIB_RGB_COLORS, SRCCOPY); EndPaint(h, &ps); return 0; }
+      PAINTSTRUCT ps;
+      HDC dc=BeginPaint(h,&ps);
+      RECT rc;
+      GetClientRect(h,&rc);
+      paint_frame(dc,rc.right,rc.bottom);
+      EndPaint(h,&ps);
+      return 0;
+    }
     case WM_ERASEBKGND: return 1;
     case WM_LBUTTONDOWN: if (!g_cap) { InterlockedExchange(&capture_click,1); cap_enter(h); return 0; } break;
     case WM_LBUTTONUP: InterlockedExchange(&capture_click,0); break;
-    case WM_KEYDOWN: if (w == VK_F1) { cap_leave(); return 0; } break;
+    case WM_MOUSEWHEEL: InterlockedExchange(&g_wheel,6); return 0;   // wheel cycles weapons (D-pad pulse in plat_buttons)
+    case WM_KEYDOWN:
+      if (w==VK_F3 && !(l & (1L<<30))) {
+        cap_leave(); show_settings(); return 0;
+      }
+      if (w==(WPARAM)filter_key && !(l & (1L<<30))) {
+        smooth=!smooth;
+        save_setting(L"Display",L"Smooth",smooth);
+        InvalidateRect(h,NULL,FALSE);
+        return 0;
+      }
+      if (w==(WPARAM)release_key) { cap_leave(); return 0; } break;
     case WM_KILLFOCUS: case WM_ACTIVATEAPP: if (m == WM_KILLFOCUS || !w) cap_leave(); break;
     case WM_SIZE: case WM_MOVE: if (g_cap) cap_enter(h); break;
     case WM_SETCURSOR: if (g_cap && LOWORD(l) == HTCLIENT) { SetCursor(NULL); return TRUE; } break;
@@ -36,16 +347,27 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return DefWindowProcA(h, m, w, l);
 }
 static DWORD WINAPI win_thread(LPVOID p) {
-  (void)p; WNDCLASSA wc; memset(&wc, 0, sizeof wc); wc.lpfnWndProc = wndproc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "RTVWindow"; wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
+  (void)p; init_config_path(); load_settings(); register_settings_class();
+  WNDCLASSA wc; memset(&wc, 0, sizeof wc); wc.style=CS_OWNDC; wc.lpfnWndProc = wndproc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "RTVWindow"; wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
   wc.hIcon = LoadIconA(wc.hInstance, MAKEINTRESOURCEA(101));
   RegisterClassA(&wc);
   RECT r = { 0, 0, 480 * SCALE, 272 * SCALE }; AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-  g_hwnd = CreateWindowA("RTVWindow", "Call of Duty: Roads to Victory  -  click to capture the mouse, F1 releases", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
-  InterlockedExchange(&g_ready, 1); MSG m; while (GetMessageA(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageA(&m); } return 0;
+  g_hwnd = CreateWindowA("RTVWindow", "Call of Duty: Roads to Victory  -  click to capture, F3 settings", WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
+  if (g_hwnd) {
+    HDC dc=GetDC(g_hwnd);
+    display_gl=init_display(dc);
+    ReleaseDC(g_hwnd,dc);
+    if (display_mode!=MODE_WINDOW_960) apply_display_mode(display_mode);
+  }
+  InterlockedExchange(&g_ready, 1); MSG m; while (GetMessageA(&m, NULL, 0, 0) > 0) {
+    if (settings_hwnd && m.message==WM_KEYDOWN && m.wParam==VK_F3 && !(m.lParam & (1L<<30))) { DestroyWindow(settings_hwnd); continue; }
+    TranslateMessage(&m); DispatchMessageA(&m);
+  } return 0;
 }
 void plat_present(const u8* rgba, int w, int h) {
-  (void)w; (void)h; static int started; if (!started) { started = 1; InitializeCriticalSection(&g_cs); CreateThread(NULL, 0, win_thread, NULL, 0, NULL); }
-  EnterCriticalSection(&g_cs); memcpy(g_frame, rgba, sizeof g_frame); LeaveCriticalSection(&g_cs);
+  if (!rgba || w<1 || h<1 || w>MAX_FRAME_W || h>MAX_FRAME_H) return;
+  static int started; if (!started) { started = 1; InitializeCriticalSection(&g_cs); CreateThread(NULL, 0, win_thread, NULL, 0, NULL); }
+  EnterCriticalSection(&g_cs); memcpy(g_frame,rgba,(size_t)w*h*4); g_frame_w=w; g_frame_h=h; LeaveCriticalSection(&g_cs);
   if (g_ready && g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE);
 }
 typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } XPad;
@@ -61,11 +383,13 @@ unsigned plat_buttons(u8* lx, u8* ly) {
   if (focus) {
     static const struct { int vk; unsigned bit; } kmap[] = {
       { VK_UP, 0x10 }, { VK_RIGHT, 0x20 }, { VK_DOWN, 0x40 }, { VK_LEFT, 0x80 },
-      { 'G', 0x10 }, { 'E', 0x20 }, { 'C', 0x40 }, { VK_CONTROL, 0x40 }, { 'R', 0x80 },
-      { 'T', 0x1000 }, { 'Q', 0x8000 }, { VK_TAB, 0x1 }, { VK_ESCAPE, 0x8 }, { VK_RETURN, 0x4000 }, { VK_BACK, 0x2000 } };
+      { 'G', 0x10 }, { 'E', 0x20 }, { '1', 0x20 }, { '2', 0x20 }, { '3', 0x20 }, { 'C', 0x40 }, { VK_CONTROL, 0x40 }, { 'R', 0x80 },
+      { VK_TAB, 0x1 }, { VK_ESCAPE, 0x8 }, { VK_RETURN, 0x4000 }, { VK_BACK, 0x2000 } };
     for (unsigned i = 0; i < sizeof kmap / sizeof *kmap; i++) if (key(kmap[i].vk)) m |= kmap[i].bit;
     if (g_cap) { if (!capture_click && key(VK_LBUTTON)) m |= 0x200; if (key(VK_RBUTTON)) m |= 0x100; }
-    if (key('A')) sx -= 127; if (key('D')) sx += 127; if (key('W')) sy -= 127; if (key('S')) sy += 127;
+    if (key('A')) sx -= 127; if (key('D')) sx += 127;
+    if (key('W')) sy -= 127; if (key('S')) sy += 127;
+    { LONG w = g_wheel; if (w > 0) { if (w > 3) m |= 0x20; InterlockedDecrement(&g_wheel); } }
   }
   g_pad_rx = g_pad_ry = 0;
   if (!xi_init) { xi_init = 1; HMODULE x = LoadLibraryA("xinput1_4.dll"); if (!x) x = LoadLibraryA("xinput9_1_0.dll"); if (x) p_XInputGetState = (void*)GetProcAddress(x, "XInputGetState"); }
@@ -74,9 +398,11 @@ unsigned plat_buttons(u8* lx, u8* ly) {
     if (b & 0x0001) m |= 0x10; if (b & 0x0008) m |= 0x20; if (b & 0x0002) m |= 0x40; if (b & 0x0004) m |= 0x80;
     if (b & 0x0010) m |= 0x8; if (b & 0x0020) m |= 0x1; if (b & 0x0100) m |= 0x100; if (b & 0x0200) m |= 0x200;
     if (b & 0x1000) m |= 0x4000; if (b & 0x2000) m |= 0x2000; if (b & 0x4000) m |= 0x8000; if (b & 0x8000) m |= 0x1000;
+    if (st.pad.lt>30) m|=0x100; if (st.pad.rt>30) m|=0x200;
     int ax = st.pad.lx / 256 + 128, ay = 127 - st.pad.ly / 256; if (abs(st.pad.lx) > 7000) sx = ax; if (abs(st.pad.ly) > 7000) sy = ay;
     if (abs(st.pad.rx) > 7000) g_pad_rx = st.pad.rx; if (abs(st.pad.ry) > 7000) g_pad_ry = st.pad.ry;
   }
+  if (m & 0x100) { sx=128+(sx-128)*45/100; sy=128+(sy-128)*45/100; }
   *lx = (u8)(sx < 0 ? 0 : sx > 255 ? 255 : sx); *ly = (u8)(sy < 0 ? 0 : sy > 255 ? 255 : sy); return m;
 }
 // Look input accumulated since the previous call, in mouse counts (right stick adds a rate-based amount per call).
@@ -91,8 +417,4 @@ void plat_look(int* dx, int* dy) {
   y -= (int)lrintf(g_pad_ry * frames / 2048.f);
   *dx = x; *dy = y;
 }
-#endif
-
-#ifdef _WIN32
-HWND rtv_game_window(void) { return g_hwnd; }
 #endif

@@ -1,11 +1,14 @@
 #include "rtv_hle.h"
 #ifdef _WIN32
 #include <windows.h>
+static void restore_timer(void) { timeEndPeriod(1); }
 #endif
 void hle_init(void);
 int main(int argc, char** argv) {
+  rtv_log_init();
   const char* img = argc > 1 ? argv[1] : "data/image_08810000.bin";
 #ifdef _WIN32
+  if (timeBeginPeriod(1)==TIMERR_NOERROR) atexit(restore_timer);
   if (argc==1) {
     wchar_t path[MAX_PATH];
     DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH);

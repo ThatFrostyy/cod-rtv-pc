@@ -261,6 +261,40 @@ static void decode_vertex(GeState* s, const VType* vt, u32 a, Vtx* v) {
 
 // ---- rasterization ----
 typedef struct { u32 fb, fbstride, depth, depthstride; int fmt; int sx1, sy1, sx2, sy2; } Surf;
+#define DIRTY_TILE 16
+#define DIRTY_COLS 30
+#define DIRTY_ROWS 17
+#define DIRTY_COUNT (DIRTY_COLS*DIRTY_ROWS)
+typedef struct { u32 fb,depth; int used,all; u8 tiles[DIRTY_COUNT]; } DirtySurface;
+static DirtySurface dirty_surfaces[4];
+static unsigned dirty_next;
+static int g_requested_render_scale=1;
+void ge_set_render_scale(int scale) {
+  if (scale<1) scale=1; if (scale>4) scale=4;
+  __atomic_store_n(&g_requested_render_scale,scale,__ATOMIC_RELEASE);
+}
+int ge_get_render_scale(void) { return __atomic_load_n(&g_requested_render_scale,__ATOMIC_ACQUIRE); }
+static DirtySurface* dirty_surface(u32 fb,u32 depth,int create) {
+  for (unsigned i=0;i<sizeof dirty_surfaces/sizeof *dirty_surfaces;i++)
+    if (dirty_surfaces[i].used && dirty_surfaces[i].fb==fb && dirty_surfaces[i].depth==depth) return &dirty_surfaces[i];
+  if (!create) return NULL;
+  DirtySurface* d=&dirty_surfaces[dirty_next++%(sizeof dirty_surfaces/sizeof *dirty_surfaces)];
+  memset(d,0,sizeof *d); d->fb=fb; d->depth=depth; d->used=1; return d;
+}
+void ge_mark_dirty_all(u32 fb,u32 depth) { DirtySurface* d=dirty_surface(fb,depth,1); d->all=1; }
+void ge_mark_dirty_rect(u32 fb,u32 depth,int x0,int y0,int x1,int y1) {
+  if (x1<0 || y1<0 || x0>=480 || y0>=272) return;
+  if (x0<0) x0=0; if (y0<0) y0=0; if (x1>479) x1=479; if (y1>271) y1=271;
+  if (x0>x1 || y0>y1) return;
+  DirtySurface* d=dirty_surface(fb,depth,1);
+  for (int y=y0/DIRTY_TILE;y<=y1/DIRTY_TILE;y++) for (int x=x0/DIRTY_TILE;x<=x1/DIRTY_TILE;x++) d->tiles[y*DIRTY_COLS+x]=1;
+}
+void ge_take_dirty_tiles(u32 fb,u32 depth,u8* tiles) {
+  DirtySurface* d=dirty_surface(fb,depth,0); memset(tiles,0,DIRTY_COUNT);
+  if (!d) return;
+  if (d->all) memset(tiles,1,DIRTY_COUNT); else memcpy(tiles,d->tiles,DIRTY_COUNT);
+  d->all=0; memset(d->tiles,0,sizeof d->tiles);
+}
 static Surf surf_get(GeState* s) {
   Surf f; f.fb = vram_fix(((R(0x9d) & 0xff0000u) << 8) | (R(0x9c) & 0xffffffu)); f.fbstride = R(0x9d) & 0x7ff; f.fmt = (int)(R(0xd2) & 3);
   f.depth = vram_fix(((R(0x9f) & 0xff0000u) << 8) | (R(0x9e) & 0xffffffu)); f.depthstride = R(0x9f) & 0x7ff;
@@ -422,6 +456,7 @@ static void raster_tri(GeState* s, const Surf* f, const Vtx* a, const Vtx* b, co
   if (x0 < f->sx1) x0 = f->sx1; if (y0 < f->sy1) y0 = f->sy1; if (x1 > f->sx2) x1 = f->sx2; if (y1 > f->sy2) y1 = f->sy2; if (x0 > x1 || y0 > y1) return;
   float area = (b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x); if (area == 0) return;
   if (!through && (R(0x1d) & 1) && !getenv("RTV_NOCULL")) { int cw = area < 0; int cullmode = (int)(R(0x9b) & 1); if (cullmode == 0 ? !cw : cw) return; }   // cullmode 0 = cull counter-clockwise? see tuning note
+  ge_mark_dirty_rect(f->fb,f->depth,x0,y0,x1,y1);
   batch[triangle_count++] = (Triangle){*a, *b, *c, x0, x1, y0, y1, through, area};
   pixel_bounds += (x1 - x0 + 1) * (y1 - y0 + 1);
   if (triangle_count == MAX_TRIANGLES) flush_triangles(s, f);
@@ -448,6 +483,7 @@ static void fill_rect(GeState* s, const Surf* f, const Vtx* a, const Vtx* b, int
   float x0 = fminf(a->x, b->x), x1 = fmaxf(a->x, b->x), y0 = fminf(a->y, b->y), y1 = fmaxf(a->y, b->y);
   // Include pixel centers on the top/left edges and exclude the bottom/right.
   int ix0 = (int)ceilf(x0 - 0.5f), ix1 = (int)ceilf(x1 - 0.5f) - 1, iy0 = (int)ceilf(y0 - 0.5f), iy1 = (int)ceilf(y1 - 0.5f) - 1;
+  ge_mark_dirty_rect(f->fb,f->depth,ix0,iy0,ix1,iy1);
   if (clear) {
     u32 cm = R(0xd3); u32 col = (u32)(b->r * 255.f + 0.5f) | ((u32)(b->g * 255.f + 0.5f) << 8) | ((u32)(b->b * 255.f + 0.5f) << 16) | ((u32)(b->a * 255.f + 0.5f) << 24); int zi = (int)(b->z + 0.5f); if (zi < 0) zi = 0; if (zi > 65535) zi = 65535;
     for (int y = iy0; y <= iy1; y++) for (int x = ix0; x <= ix1; x++) { if (x < f->sx1 || x > f->sx2 || y < f->sy1 || y > f->sy2) continue;
@@ -492,8 +528,8 @@ void ge_prim(GeState* s, u32 arg) {
   if (!through && gpu_draw(s, &f, vtx, type, count)) return;
   gpu_sync();
   switch (type) {
-    case 0: for (u32 i = 0; i < count; i++) { Vtx v = vtx[i]; if (!through) { if (v.w <= 0) continue; to_screen(s, &v, 0); } put_pixel(s, &f, (int)v.x, (int)v.y, v.z, v.r, v.g, v.b, v.a, 0, 0); } break;
-    case 1: case 2: { u32 step = type == 1 ? 2 : 1; for (u32 i = 0; i + 1 < count; i += step) { Vtx a = vtx[i], b = vtx[i + 1]; if (!through) { if (a.w <= 0 || b.w <= 0) continue; to_screen(s, &a, 0); to_screen(s, &b, 0); } draw_line(s, &f, &a, &b); } break; }
+    case 0: for (u32 i = 0; i < count; i++) { Vtx v = vtx[i]; if (!through) { if (v.w <= 0) continue; to_screen(s, &v, 0); } ge_mark_dirty_rect(f.fb,f.depth,(int)v.x,(int)v.y,(int)v.x,(int)v.y); put_pixel(s, &f, (int)v.x, (int)v.y, v.z, v.r, v.g, v.b, v.a, 0, 0); } break;
+    case 1: case 2: { u32 step = type == 1 ? 2 : 1; for (u32 i = 0; i + 1 < count; i += step) { Vtx a = vtx[i], b = vtx[i + 1]; if (!through) { if (a.w <= 0 || b.w <= 0) continue; to_screen(s, &a, 0); to_screen(s, &b, 0); } ge_mark_dirty_rect(f.fb,f.depth,(int)fminf(a.x,b.x),(int)fminf(a.y,b.y),(int)fmaxf(a.x,b.x),(int)fmaxf(a.y,b.y)); draw_line(s, &f, &a, &b); } break; }
     case 3: for (u32 i = 0; i + 2 < count; i += 3) { Vtx a = vtx[i], b = vtx[i + 1], c = vtx[i + 2]; draw_clipped_tri(s, &f, &a, &b, &c, through); } break;
     case 4: for (u32 i = 0; i + 2 < count; i++) { Vtx a = vtx[i], b = vtx[i + 1], c = vtx[i + 2]; if (i & 1) { Vtx t = a; a = b; b = t; } draw_clipped_tri(s, &f, &a, &b, &c, through); } break;
     case 5: for (u32 i = 1; i + 1 < count; i++) { Vtx a = vtx[0], b = vtx[i], c = vtx[i + 1]; draw_clipped_tri(s, &f, &a, &b, &c, through); } break;
@@ -510,6 +546,9 @@ void ge_transfer(GeState* s) {   // TRXKICK: block copy between guest buffers
   gpu_access(src + (sy * sw + sx) * bpp, ((h - 1) * sw + w) * bpp);
   gpu_access(dst + (dy * dw + dx) * bpp, ((h - 1) * dw + w) * bpp);
   for (u32 y = 0; y < h; y++) memmove(gptr(dst + ((dy + y) * dw + dx) * bpp), gptr(src + ((sy + y) * sw + sx) * bpp), w * bpp);
+  Surf f=surf_get(s); u32 d0=GP(dst), d1=GP(dst)+((h-1)*dw+w)*bpp;
+  u32 f0=GP(f.fb), f1=f0+272*f.fbstride*(f.fmt==3?4u:2u);
+  if (d0<f1 && d1>f0) ge_mark_dirty_all(f.fb,f.depth);
 }
 // ---- display ----
 extern u32 g_disp_fb, g_disp_fbw, g_disp_fbfmt;
@@ -527,5 +566,7 @@ void ge_present_frame(void) {
   if (dir && (n++ % every) == 0) { char path[512]; snprintf(path, sizeof path, "%s/frame_%05d.ppm", dir, n / every); FILE* fp = fopen(path, "wb"); if (fp) { fprintf(fp, "P6\n480 272\n255\n"); for (int i = 0; i < 480 * 272; i++) fwrite(rgba + i * 4, 1, 3, fp); fclose(fp); } }
   if (getenv("RTV_DUMP_BOTH")) { static int k; if (++k % 200 == 0) for (int b = 0; b < 2; b++) { char path[512]; snprintf(path, sizeof path, "%s/both_%d_%d.ppm", getenv("RTV_DUMP_BOTH"), k, b); FILE* fp = fopen(path, "wb"); if (!fp) continue; fprintf(fp, "P6\n480 272\n255\n");
       for (int y = 0; y < 272; y++) for (int x = 0; x < 480; x++) { u32 c = LD32(0x04000000u + (b ? 0x88000u : 0u) + ((u32)y * 512 + (u32)x) * 4); fputc(c & 255, fp); fputc((c >> 8) & 255, fp); fputc((c >> 16) & 255, fp); } fclose(fp); } }
-  plat_present(rgba, 480, 272);
+  static u8 highres_rgba[1920*1088*4]; int out_w=480,out_h=272;
+  if (ge_copy_highres_frame(highres_rgba,sizeof highres_rgba,&out_w,&out_h)) plat_present(highres_rgba,out_w,out_h);
+  else plat_present(rgba,480,272);
 }

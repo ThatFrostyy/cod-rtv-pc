@@ -3,6 +3,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// The game sizes its streaming heap from the available user partition.
+// 32 MiB runs out at the MG42 checkpoint in Altavilla.
+#define GUEST_RAM_BASE 0x08000000u
+#define GUEST_RAM_SIZE (40u << 20)
+#define GUEST_RAM_END (GUEST_RAM_BASE + GUEST_RAM_SIZE)
+
 typedef struct { u32 addr; const char* lib; u32 nid; const char* name; } StubInfo;
 extern const StubInfo g_stubs[];
 extern const unsigned g_stubs_n;
@@ -26,6 +32,7 @@ static inline void* gptr(u32 a) { return g_mem + GP(a); }
 
 extern int g_trace;                       // RTV_TRACE=1
 void rtv_log(const char* fmt, ...);
+void rtv_log_init(void);
 void rtv_fatal(const char* fmt, ...) __attribute__((noreturn));
 
 // memory / loader (mem.c)

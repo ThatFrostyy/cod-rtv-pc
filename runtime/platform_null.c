@@ -7,7 +7,13 @@
 #ifndef _WIN32
 void plat_present(const u8* rgba, int w, int h) { (void)rgba; (void)w; (void)h; }
 unsigned rtv_script_buttons(void);
-unsigned plat_buttons(u8* lx, u8* ly) { *lx = 128; *ly = 128; return rtv_script_buttons(); }
+// The first bit above the PSP button mask holds forward for campaign tests.
+unsigned plat_buttons(u8* lx, u8* ly) {
+  unsigned keys = rtv_script_buttons();
+  *lx = 128;
+  *ly = (keys & 0x10000) ? 1 : 128;
+  return keys & 0xffff;
+}
 void rtv_script_mouse(int* dx, int* dy);
 void plat_look(int* dx, int* dy) { *dx = *dy = 0; rtv_script_mouse(dx, dy); }
 #endif

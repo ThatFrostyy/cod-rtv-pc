@@ -10,8 +10,17 @@ u64 vblank_time_us(u64 count) { return g_t0 + count * 16667ull; }
 u32 g_disp_fb, g_disp_fbw, g_disp_fbfmt;
 H(sceDisplaySetMode) { RET(0); }
 H(sceDisplaySetFrameBuf) { g_disp_fb = A0 ? ((A0 >= 0x08000000u || (A0 & 0xff000000u) == 0x04000000u) ? A0 : (0x04000000u | (A0 & 0x1fffffu))) : 0; g_disp_fbw = A1; g_disp_fbfmt = A2; RET(0); }
-H(sceDisplayWaitVblankStart) { wait_vblank(0); ge_present_frame(); RET(0); }
-H(sceDisplayWaitVblankStartCB) { wait_vblank(1); ge_present_frame(); RET(0); }
+// If rendering already consumed a refresh interval, waiting for yet
+// another boundary turns a 17 ms frame into a 33 ms frame.
+static void present(int cb) {
+  static u64 previous;
+  if (previous && now_us()-previous>=16667) gs_yield();
+  else wait_vblank(cb);
+  previous=now_us();
+  ge_present_frame();
+}
+H(sceDisplayWaitVblankStart) { present(0); RET(0); }
+H(sceDisplayWaitVblankStartCB) { present(1); RET(0); }
 H(sceDisplayGetFramePerSec) { c->f[0] = fb(59.940060f); RET(0); }
 
 #define MAXCB 16
