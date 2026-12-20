@@ -38,7 +38,7 @@ H(sceAtracReleaseAtracID) { Atrac* a = at_get(A0); if (!a) { RET(BADID); return;
 H(sceAtracSetData) {      // (id, buf, bufSize)
   Atrac* a = at_get(A0); if (!a) { RET(BADID); return; }
   media_close(&a->decoder);
-  if (!parse_riff(a, A1, A2) || !a->channels || a->channels > 2 || a->frame_bytes > A2) { RET(0x80630011u); return; }
+  if (!guest_mapped(A1,A2) || !parse_riff(a, A1, A2) || !a->channels || a->channels > 2 || a->frame_bytes > A2) { RET(0x80630011u); return; }
   a->buf = A1; a->bufsize = A2; a->file_pos = A2 < a->file_size ? A2 : a->file_size; a->all_in_mem = A2 >= a->file_size;
   a->fill = (a->file_pos > a->data_off ? a->file_pos - a->data_off : 0); a->wr_off = A2 % (a->bufsize ? a->bufsize : 1); a->cur_sample = 0;
   if (a->all_in_mem) a->wr_off = 0;
@@ -85,6 +85,7 @@ H(sceAtracDecodeData) {   // (id, outSamples*, *numSamples, *finish, *remainFram
   if (a->file_pos == a->file_size && a->fill < 2*a->frame_bytes) fin=1;
   if (a->total_samples && a->cur_sample + n >= a->total_samples) { n = a->total_samples > a->cur_sample ? a->total_samples - a->cur_sample : 0; fin = 1; }
   if (A1 && n) {
+    if (!guest_mapped(A1,(u64)a->samples_per_frame*a->channels*2)) { RET(0x80630011u); return; }
     u32 pos = (a->file_pos - a->fill) % a->bufsize;
     const u8 *src = gptr(a->buf + pos);
     u8 *wrap = NULL;

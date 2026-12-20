@@ -48,6 +48,14 @@ static void (*glFrontFace)(unsigned);
 static void (*glEnableVertexAttribArray)(unsigned);
 static void (*glVertexAttribPointer)(unsigned,int,unsigned,unsigned char,int,const void*);
 static void (*glDrawArrays)(unsigned,int,int);
+static void (*glClear)(unsigned);
+static void (*glClearDepth)(double);
+static void (*glVertexAttrib4f)(unsigned,float,float,float,float);
+static void (*glDrawElements)(unsigned,int,unsigned,const void*);
+static void (*glDisableVertexAttribArray)(unsigned);
+static void (*glUniform4fv)(int,int,const float*);
+static void (*glUniformMatrix4fv)(int,int,unsigned char,const float*);
+static void (*glUniformMatrix4x3fv)(int,int,unsigned char,const float*);
 static unsigned (*glGetError)(void);
 
 static int open_gl_context(void) {
@@ -61,13 +69,14 @@ static int open_gl_context(void) {
   PIXELFORMATDESCRIPTOR format = {0};
   format.nSize = sizeof format;
   format.nVersion = 1;
-  format.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL;
+  format.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
   format.iPixelType = PFD_TYPE_RGBA;
   format.cColorBits = 32;
   int index = ChoosePixelFormat(dc, &format);
   if (!index || !SetPixelFormat(dc, index, &format)) return 0;
   HGLRC context = wglCreateContext(dc);
-  if (!context || !wglMakeCurrent(dc, context)) return 0;
+  extern int plat_make_current(HDC,HGLRC);
+  if (!context || !plat_make_current(dc,context)) return 0;
 #define GL_LOAD(fn) do { \
   PROC proc = wglGetProcAddress(#fn); \
   if ((uintptr_t)proc <= 3 || (intptr_t)proc == -1) proc = GetProcAddress(lib,#fn); \
@@ -131,6 +140,14 @@ static int open_gl_context(void) {
   GL_LOAD(glEnableVertexAttribArray);
   GL_LOAD(glVertexAttribPointer);
   GL_LOAD(glDrawArrays);
+  GL_LOAD(glClear);
+  GL_LOAD(glClearDepth);
+  GL_LOAD(glVertexAttrib4f);
+  GL_LOAD(glDrawElements);
+  GL_LOAD(glDisableVertexAttribArray);
+  GL_LOAD(glUniform4fv);
+  GL_LOAD(glUniformMatrix4fv);
+  GL_LOAD(glUniformMatrix4x3fv);
   GL_LOAD(glGetError);
 #undef EGL_LOAD
 #undef GL_LOAD

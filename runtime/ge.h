@@ -14,7 +14,12 @@ void ge_prim(GeState* s, u32 arg);                          // PRIM
 void ge_bezier_spline(GeState* s, u32 cmd, u32 arg);        // BEZIER / SPLINE
 void ge_transfer(GeState* s);                               // TRXKICK
 // platform presentation (platform_*.c)
-void plat_present(const u8* rgba, int w, int h);            // 480x272 RGBA8 frame
+#define MAX_FRAME_W (480*4)
+#define MAX_FRAME_H (272*4)
+#define FRAME_BYTES (MAX_FRAME_W*MAX_FRAME_H*4)
+// Single producer writes RGBA8 here and hands ownership to the window on present.
+u8* plat_frame_buffer(void);
+void plat_present(int w,int h);
 unsigned plat_buttons(u8* lx, u8* ly);                      // current PSP button mask + analog stick
 void plat_look(int* dx, int* dy);                                 // mouse / right-stick look counts accumulated since the previous call
 void ge_present_frame(void);                                // called at vblank: converts displayed framebuffer and presents

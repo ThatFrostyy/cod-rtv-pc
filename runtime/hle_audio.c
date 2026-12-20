@@ -11,15 +11,24 @@ int audio_src_open(void); void audio_src_close(int); u32 audio_src_level(int); v
 typedef struct { int used, src; u32 samples, fmt, volL, volR; } AChan;
 static AChan g_ch[NCH];
 
-static void out_buffer(AChan* a, u32 volL, u32 volR, const s16* pcm, int block) {
+static void out_buffer(AChan* a, u32 volL, u32 volR, u32 addr, int block) {
   s16 st[8192 * 2]; u32 n = a->samples > 8192 ? 8192 : a->samples; int mono = a->fmt == 0x10;
-  for (u32 i = 0; i < n; i++) {
-    int l = mono ? pcm[i] : pcm[i * 2], r = mono ? pcm[i] : pcm[i * 2 + 1];
-    st[i * 2] = (s16)((l * (int)volL) >> 15); st[i * 2 + 1] = (s16)((r * (int)volR) >> 15); }
+  // A missing stream buffer must not dereference a hole in the guest map.
+  // Queue silence for this period so blocking channels still pace the game.
+  if ((addr & 1) || !guest_mapped(addr,n*(mono ? 2u : 4u))) {
+    static unsigned warnings;
+    if (warnings++ < 8) rtv_log("Audio: missing PCM at %08x (%u frames), substituting silence\n",addr,n);
+    memset(st,0,n*2*sizeof *st);
+  } else {
+    const s16* pcm=gptr(addr);
+    for (u32 i = 0; i < n; i++) {
+      int l = mono ? pcm[i] : pcm[i * 2], r = mono ? pcm[i] : pcm[i * 2 + 1];
+      st[i * 2] = (s16)((l * (int)volL) >> 15); st[i * 2 + 1] = (s16)((r * (int)volR) >> 15);
+    }
+  }
   if (block) { u32 lvl = audio_src_level(a->src); if (lvl > n) gs_delay((u64)(lvl - n) * 1000000ull / 44100ull); }   // hardware pacing: at most one buffer queued ahead
   audio_src_push(a->src, st, n);
 }
-static const s16* guest_pcm(u32 addr) { return (const s16*)gptr(addr); }
 H(sceAudioChReserve) {
   int ch = (int)A0; if (ch < 0) { for (int i = 0; i < NCH; i++) if (!g_ch[i].used) { ch = i; break; } }
   if (ch < 0 || ch >= NCH) { RET(0x80260003); return; }
@@ -31,9 +40,9 @@ H(sceAudioSetChannelDataLen) { if (A0 < NCH) g_ch[A0].samples = A1; RET(0); }
 H(sceAudioChangeChannelConfig) { if (A0 < NCH) g_ch[A0].fmt = A1; RET(0); }
 H(sceAudioChangeChannelVolume) { if (A0 < NCH) { g_ch[A0].volL = A1; g_ch[A0].volR = A2; } RET(0); }
 H(sceAudioGetChannelRestLength) { RET(A0 < NCH && g_ch[A0].used ? audio_src_level(g_ch[A0].src) : 0); }
-H(sceAudioOutputBlocking) { if (A0 >= NCH || !g_ch[A0].used) { RET(0x80260002); return; } out_buffer(&g_ch[A0], A1, A1, guest_pcm(A2), 1); RET(0); }
-H(sceAudioOutputPannedBlocking) { if (A0 >= NCH || !g_ch[A0].used) { RET(0x80260002); return; } out_buffer(&g_ch[A0], A1, A2, guest_pcm(A3), 1); RET(0); }
-H(sceAudioOutputPanned) { if (A0 >= NCH || !g_ch[A0].used) { RET(0x80260002); return; } out_buffer(&g_ch[A0], A1, A2, guest_pcm(A3), 0); RET(0); }
+H(sceAudioOutputBlocking) { if (A0 >= NCH || !g_ch[A0].used) { RET(0x80260002); return; } out_buffer(&g_ch[A0], A1, A1, A2, 1); RET(0); }
+H(sceAudioOutputPannedBlocking) { if (A0 >= NCH || !g_ch[A0].used) { RET(0x80260002); return; } out_buffer(&g_ch[A0], A1, A2, A3, 1); RET(0); }
+H(sceAudioOutputPanned) { if (A0 >= NCH || !g_ch[A0].used) { RET(0x80260002); return; } out_buffer(&g_ch[A0], A1, A2, A3, 0); RET(0); }
 
 // ================= SAS =================
 #define NVOICE 32
@@ -55,7 +64,7 @@ static Voice g_v[NVOICE]; static u32 g_grain = 256, g_nvoices = NVOICE;
 static const int FILT[5][2] = { { 0, 0 }, { 60, 0 }, { 115, -52 }, { 98, -55 }, { 122, -60 } };
 // decode block `v->blk`; returns 0 and stops the voice when the data is exhausted
 static int decode_block(Voice* v) {
-  if ((v->blk + 1) * 16 > v->size) return 0;
+  if (v->blk >= v->size / 16) return 0;
   const u8* p = gptr(v->vag + v->blk * 16); int shift = p[0] & 15, filt = (p[0] >> 4) & 7, flags = p[1]; if (filt > 4) filt = 4; if (shift > 12) shift = 9;
   if (flags & 4) { v->loop_blk = v->blk; v->loop_h1 = v->h1; v->loop_h2 = v->h2; v->have_loop = 1; }
   for (int i = 0; i < 28; i++) {
@@ -102,10 +111,10 @@ static void sas_mix(s16* out, int add, int volL, int volR) {
     out[n * 2] = (s16)(accL > 32767 ? 32767 : accL < -32768 ? -32768 : accL); out[n * 2 + 1] = (s16)(accR > 32767 ? 32767 : accR < -32768 ? -32768 : accR); }
 }
 H(__sceSasInit) { g_grain = A1 ? A1 : 256; g_nvoices = A2 && A2 <= NVOICE ? A2 : NVOICE; memset(g_v, 0, sizeof g_v); for (int i = 0; i < NVOICE; i++) { g_v[i].pitch = 0x1000; g_v[i].ended = 1; } RET(0); }
-H(__sceSasCore) { if (A1) sas_mix((s16*)gptr(A1), 0, 0x1000, 0x1000); RET(0); }
-H(__sceSasCoreWithMix) { if (A1) sas_mix((s16*)gptr(A1), 1, (int)A2, (int)A3); RET(0); }
+H(__sceSasCore) { if (!(A1 & 1) && guest_mapped(A1,(u64)g_grain*4)) sas_mix((s16*)gptr(A1), 0, 0x1000, 0x1000); RET(0); }
+H(__sceSasCoreWithMix) { if (!(A1 & 1) && guest_mapped(A1,(u64)g_grain*4)) sas_mix((s16*)gptr(A1), 1, (int)A2, (int)A3); RET(0); }
 #define VOICE(v) if (A1 >= g_nvoices) { RET(0x80420010); return; } Voice* v = &g_v[A1]
-H(__sceSasSetVoice) { VOICE(v); v->vag = A2; v->size = A3; v->loop = A4 != 0; v->npcm = 0; RET(0); }
+H(__sceSasSetVoice) { VOICE(v); v->vag = A2; v->size = guest_mapped(A2,A3) ? A3 : 0; v->loop = A4 != 0; v->npcm = 0; RET(0); }
 H(__sceSasSetPitch) { VOICE(v); v->pitch = (int)A2; RET(0); }
 H(__sceSasSetVolume) { VOICE(v); v->volL = (s16)A2; v->volR = (s16)A3; RET(0); }
 H(__sceSasSetKeyOn) { VOICE(v); voice_start(v); RET(0); }

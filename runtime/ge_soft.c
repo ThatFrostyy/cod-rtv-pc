@@ -501,16 +501,30 @@ static void draw_line(GeState* s, const Surf* f, const Vtx* a, const Vtx* b) {
 static void apply_color_defaults(GeState* s, Vtx* v) {
   if (!v->has_color) { u32 amb = R(0x5c), al = R(0x5d); v->r = (amb & 255) / 255.f; v->g = ((amb >> 8) & 255) / 255.f; v->b = ((amb >> 16) & 255) / 255.f; v->a = (al & 255) / 255.f; }
 }
+static int profiling=-1;
+// Host time in each render stage, aggregated over 60 display intervals.
+static struct {
+  u64 cpu_us,gl_us,sync_us,present_us,decode_us;
+  unsigned cpu,gl,sync;
+} perf;
 #include "ge_gl.inc"
 void ge_prim(GeState* s, u32 arg) {
   u32 type = (arg >> 16) & 7, count = arg & 0xffff; if (!count) return; VType vt; vtype_parse(R(0x12), &vt); if (vt.off_pos < 0) return;
-  { static int pc = -1; if (pc < 0) pc = getenv("RTV_PRIMCNT") != NULL; if (pc) { extern unsigned g_present_count; static unsigned lastp, nd, no; Surf sf = surf_get(s); if (g_present_count != lastp) { if (lastp >= 2290 && lastp <= 2330 || lastp % 20 == 0) rtv_log("PRIMCNT present=%u disp=%u off=%u\n", lastp, nd, no); lastp = g_present_count; nd = no = 0; } if (sf.fb == 0x04000000u || sf.fb == 0x04088000u) nd++; else no++; } }
+  { static int pc = -1; if (pc < 0) pc = getenv("RTV_PRIMCNT") != NULL; if (pc) { extern unsigned g_present_count; static unsigned lastp, nd, no; Surf sf = surf_get(s); if (g_present_count != lastp) { if ((lastp >= 2290 && lastp <= 2330) || lastp % 20 == 0) rtv_log("PRIMCNT present=%u disp=%u off=%u\n", lastp, nd, no); lastp = g_present_count; nd = no = 0; } if (sf.fb == 0x04000000u || sf.fb == 0x04088000u) nd++; else no++; } }
   g_stat_prims++; if (getenv("RTV_GEDBG") && g_stat_prims % 500 == 0) rtv_log("GESTAT prims=%lu tris=%lu try=%lu ok=%lu scis=%lu at=%lu z=%lu sc=%d,%d-%d,%d\n", g_stat_prims, g_stat_tris, g_px_try, g_px_ok, g_rej_scis, g_rej_at, g_rej_z, surf_get(s).sx1, surf_get(s).sy1, surf_get(s).sx2, surf_get(s).sy2);
   tex_setup(s); Surf f = surf_get(s); int through = vt.through, clear = R(0xd3) & 1;
   if (clear) { through = 1; }
   static Vtx vtx[70000]; if (count > 65535) count = 65535;
   if (getenv("RTV_GEDBG") && g_present_count > (unsigned)atoi(getenv("RTV_GEDBG"))) { static char seen[512][64]; static int ns; char key[64]; snprintf(key, sizeof key, "t%u v%06x tex%u f%d %ux%u s%u z%d cf%u", type, R(0x12), R(0x1e) & 1, g_tex.fmt, g_tex.w, g_tex.h, g_tex.stride, g_tex.swz, g_tex.clutfmt); int f = 0; for (int i = 0; i < ns; i++) if (!strcmp(seen[i], key)) f = 1; if (!f && ns < 512) { strcpy(seen[ns++], key); rtv_log("PRIMKIND %s addr=%08x fn=%x blend=%u/%08x at=%u/%08x count=%u first-vtx(raw)=%08x %08x %08x %08x\n", key, g_tex.addr, R(0xc9), R(0x21) & 1, R(0xdf), R(0x22) & 1, R(0xdb), arg & 0xffff, LD32(g_vaddr), LD32(g_vaddr + 4), LD32(g_vaddr + 8), LD32(g_vaddr + 12)); } }
   if (0) rtv_log("PRIM type=%u count=%u vtype=%06x base=%06x vaddr=%06x iaddr=%06x fb=%06x/%u fmt=%u thr=%d clear=%u tex=%u\n", type, count, R(0x12), R(0x10), R(0x01), R(0x02), R(0x9c), R(0x9d) & 0x7ff, R(0xd2) & 3, through, R(0xd3) & 1, R(0x1e) & 1);
+  if (profiling<0) profiling=getenv("RTV_GE_PROFILE")!=NULL;
+  u64 start=profiling ? now_us() : 0;
+  static int direct=-1;
+  if (direct<0) direct=!(getenv("RTV_CPU_VERTEX") || getenv("RTV_STEP") || getenv("RTV_LTDBG"));
+  if (!through && direct && gpu_draw(s,&f,NULL,&vt,type,count)) {
+    if (profiling) { perf.gl++; perf.gl_us+=now_us()-start; }
+    return;
+  }
   u32 vbase = g_vaddr, ibase = g_iaddr;
   if (vt.idx) gpu_access(ibase, count * tsize(vt.idx));
   else gpu_access(vbase, count * vt.size);
@@ -525,8 +539,14 @@ void ge_prim(GeState* s, u32 arg) {
   if (getenv("RTV_LTDBG") && g_present_count >= (unsigned)atoi(getenv("RTV_LTDBG")) && g_present_count < (unsigned)atoi(getenv("RTV_LTDBG")) + 2) { static unsigned lp; rtv_log("LT lte=%u l=%u%u%u%u cmat=%x emc=%06x amc=%06x dmc=%06x smc=%06x ama=%02x alc=%06x ala=%02x lmode=%u type=%x,%x,%x,%x vt=%06x n=%u shade=%u\n", R(0x17)&1, R(0x18)&1,R(0x19)&1,R(0x1a)&1,R(0x1b)&1, R(0x53)&7, R(0x54)&0xffffff, R(0x55)&0xffffff, R(0x56)&0xffffff, R(0x57)&0xffffff, R(0x58)&0xff, R(0x5c)&0xffffff, R(0x5d)&0xff, R(0x5e)&1, R(0x5f)&0xffff, R(0x60)&0xffff, R(0x61)&0xffff, R(0x62)&0xffff, R(0x12), count, R(0x50)&1); (void)lp;
     if (R(0x17)&1) for (int l = 0; l < 4; l++) if (R(0x18+l)&1) rtv_log("  L%d pos=%g,%g,%g dir=%g,%g,%g amb=%06x dif=%06x spc=%06x att=%g,%g,%g\n", l, fbits(R(0x63+3*l)), fbits(R(0x64+3*l)), fbits(R(0x65+3*l)), fbits(R(0x6f+3*l)), fbits(R(0x70+3*l)), fbits(R(0x71+3*l)), R(0x8f+3*l)&0xffffff, R(0x90+3*l)&0xffffff, R(0x91+3*l)&0xffffff, fbits(R(0x7b+3*l)), fbits(R(0x7c+3*l)), fbits(R(0x7d+3*l))); }
   if (getenv("RTV_GEDBG")) { static int nd; if (nd++ < 12) for (u32 i = 0; i < count && i < 4; i++) rtv_log("  v%u xyzw=%g,%g,%g,%g uv=%g,%g rgba=%g,%g,%g,%g texfmt=%d %ux%u addr=%08x blend=%u/%08x atest=%u/%08x ztest=%u/%08x texfn=%08x\n", i, vtx[i].x, vtx[i].y, vtx[i].z, vtx[i].w, vtx[i].u, vtx[i].v, vtx[i].r, vtx[i].g, vtx[i].b, vtx[i].a, g_tex.fmt, g_tex.w, g_tex.h, g_tex.addr, R(0x21) & 1, R(0xdf), R(0x22) & 1, R(0xdb), R(0x23) & 1, R(0xde), R(0xc9)); }
-  if (!through && gpu_draw(s, &f, vtx, type, count)) return;
+  if (profiling) { u64 t=now_us(); perf.decode_us+=t-start; start=t; }
+  if ((type==6 && R(0xd3)==0x401 && gpu_clear_depth(&f,vtx,count)) ||
+      (!through && gpu_draw(s, &f, vtx, NULL, type, count))) {
+    if (profiling) { perf.gl++; perf.gl_us+=now_us()-start; }
+    return;
+  }
   gpu_sync();
+  if (profiling) start=now_us();
   switch (type) {
     case 0: for (u32 i = 0; i < count; i++) { Vtx v = vtx[i]; if (!through) { if (v.w <= 0) continue; to_screen(s, &v, 0); } ge_mark_dirty_rect(f.fb,f.depth,(int)v.x,(int)v.y,(int)v.x,(int)v.y); put_pixel(s, &f, (int)v.x, (int)v.y, v.z, v.r, v.g, v.b, v.a, 0, 0); } break;
     case 1: case 2: { u32 step = type == 1 ? 2 : 1; for (u32 i = 0; i + 1 < count; i += step) { Vtx a = vtx[i], b = vtx[i + 1]; if (!through) { if (a.w <= 0 || b.w <= 0) continue; to_screen(s, &a, 0); to_screen(s, &b, 0); } ge_mark_dirty_rect(f.fb,f.depth,(int)fminf(a.x,b.x),(int)fminf(a.y,b.y),(int)fmaxf(a.x,b.x),(int)fmaxf(a.y,b.y)); draw_line(s, &f, &a, &b); } break; }
@@ -537,6 +557,13 @@ void ge_prim(GeState* s, u32 arg) {
     default: break;
   }
   flush_triangles(s, &f);
+  if (profiling) {
+    u64 cost=now_us()-start;
+    perf.cpu++; perf.cpu_us+=cost;
+    if (perf.cpu<=2)
+      rtv_log("GE fallback frame=%u type=%u through=%d clear=%x tex=%d blend=%x mask=%x/%x\n",
+              g_present_count,type,through,R(0xd3),g_tex.fmt,R(0xdf),R(0xe8),R(0xe9));
+  }
 }
 void ge_bezier_spline(GeState* s, u32 cmd, u32 arg) { (void)s; (void)cmd; (void)arg; }
 void ge_transfer(GeState* s) {   // TRXKICK: block copy between guest buffers
@@ -555,18 +582,36 @@ extern u32 g_disp_fb, g_disp_fbw, g_disp_fbfmt;
 unsigned g_present_count;
 void ge_present_frame(void) {
   g_present_count++;
+  if (profiling>0 && g_present_count%60==0) {
+    rtv_log("GE60 frame=%u draws=%u sw=%u sync=%u decode_us=%llu draw_us=%llu "
+            "sw_us=%llu sync_us=%llu present_us=%llu\n",
+            g_present_count,perf.gl,perf.cpu,perf.sync,
+            (unsigned long long)perf.decode_us,(unsigned long long)perf.gl_us,
+            (unsigned long long)perf.cpu_us,(unsigned long long)perf.sync_us,
+            (unsigned long long)perf.present_us);
+    memset(&perf,0,sizeof perf);
+  }
+  if (g_present_count % 300 == 0) guest_heap_report(g_present_count);
   { const char* pk = getenv("RTV_PEEK"); if (pk && g_present_count % 500 == 2) { unsigned a = 0, n = 16; sscanf(pk, "%x:%u", &a, &n); char b[4000]; int k = 0; for (unsigned i = 0; i < n && k < 3900; i++) k += snprintf(b + k, 4000 - (size_t)k, "%02x ", LD8(a + i)); rtv_log("PEEK@%u %08x: %s\n", g_present_count, a, b); } }
   { const char* sn = getenv("RTV_MEMSNAP"); if (sn) { char* e; unsigned long v; const char* q = sn; while ((v = strtoul(q, &e, 10)), e != q) { if (v == g_present_count) { char path[64]; snprintf(path, sizeof path, "/tmp/snap_%lu.bin", v); FILE* fp = fopen(path, "wb"); if (fp) { fwrite(gptr(0x08800000u), 1, 0x01800000u, fp); fclose(fp); } } q = *e ? e + 1 : e; if (!*q) break; } } }   // debug: raw guest RAM snapshots at the given present numbers
   if (getenv("RTV_FPS") && g_present_count % 60 == 0) { static u64 t0; u64 t = now_us(); if (t0) rtv_log("FPS: %.1f (present %u)\n", 60e6 / (double)(t - t0), g_present_count); t0 = t; }
   if (getenv("RTV_CODEDUMP") && g_present_count == 2300) { FILE* fp = fopen(getenv("RTV_CODEDUMP"), "wb"); if (fp) { for (u32 a = 0x08be9000u; a < 0x08be9a00u; a += 4) { u32 v = LD32(a); fwrite(&v, 4, 1, fp); } fclose(fp); } }
   if (getenv("RTV_FBDBG") && g_present_count % 100 == 0) rtv_log("FBDBG present=%u disp=%08x w=%u fmt=%u\n", g_present_count, g_disp_fb, g_disp_fbw, g_disp_fbfmt);
-  static u8 rgba[480 * 272 * 4]; if (!g_disp_fb) return; u32 stride = g_disp_fbw ? g_disp_fbw : 512; int fmt = (int)g_disp_fbfmt & 3;
+  if (!g_disp_fb) return;
+  u8* rgba=plat_frame_buffer();
+  int out_w=480,out_h=272;
+  const char* dir=getenv("RTV_DUMP_FRAMES");
+  int dumping=dir || getenv("RTV_DUMP_BOTH");
+  if (!dumping && ge_copy_highres_frame(rgba,FRAME_BYTES,&out_w,&out_h)) {
+    plat_present(out_w,out_h);
+    return;
+  }
+  u32 stride = g_disp_fbw ? g_disp_fbw : 512; int fmt = (int)g_disp_fbfmt & 3;
   for (int y = 0; y < 272; y++) for (int x = 0; x < 480; x++) { u32 a = g_disp_fb + ((u32)y * stride + (u32)x) * (fmt == 3 ? 4u : 2u); u32 c = fmt == 3 ? LD32(a) : conv(LD16(a), fmt); u8* o = rgba + (y * 480 + x) * 4; o[0] = (u8)c; o[1] = (u8)(c >> 8); o[2] = (u8)(c >> 16); o[3] = 255; }
-  static int n; const char* dir = getenv("RTV_DUMP_FRAMES"); static int every = 0; if (!every) { const char* e = getenv("RTV_DUMP_EVERY"); every = e ? atoi(e) : 60; if (every < 1) every = 1; }
+  static int n; static int every = 0; if (!every) { const char* e = getenv("RTV_DUMP_EVERY"); every = e ? atoi(e) : 60; if (every < 1) every = 1; }
   if (dir && (n++ % every) == 0) { char path[512]; snprintf(path, sizeof path, "%s/frame_%05d.ppm", dir, n / every); FILE* fp = fopen(path, "wb"); if (fp) { fprintf(fp, "P6\n480 272\n255\n"); for (int i = 0; i < 480 * 272; i++) fwrite(rgba + i * 4, 1, 3, fp); fclose(fp); } }
   if (getenv("RTV_DUMP_BOTH")) { static int k; if (++k % 200 == 0) for (int b = 0; b < 2; b++) { char path[512]; snprintf(path, sizeof path, "%s/both_%d_%d.ppm", getenv("RTV_DUMP_BOTH"), k, b); FILE* fp = fopen(path, "wb"); if (!fp) continue; fprintf(fp, "P6\n480 272\n255\n");
       for (int y = 0; y < 272; y++) for (int x = 0; x < 480; x++) { u32 c = LD32(0x04000000u + (b ? 0x88000u : 0u) + ((u32)y * 512 + (u32)x) * 4); fputc(c & 255, fp); fputc((c >> 8) & 255, fp); fputc((c >> 16) & 255, fp); } fclose(fp); } }
-  static u8 highres_rgba[1920*1088*4]; int out_w=480,out_h=272;
-  if (ge_copy_highres_frame(highres_rgba,sizeof highres_rgba,&out_w,&out_h)) plat_present(highres_rgba,out_w,out_h);
-  else plat_present(rgba,480,272);
+  if (dumping) ge_copy_highres_frame(rgba,FRAME_BYTES,&out_w,&out_h);
+  plat_present(out_w,out_h);
 }

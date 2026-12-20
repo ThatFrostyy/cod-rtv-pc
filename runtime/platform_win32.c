@@ -12,9 +12,23 @@
 #include <wchar.h>
 
 #define SCALE 2
-#define MAX_FRAME_W 1920
-#define MAX_FRAME_H 1088
-static HWND g_hwnd; static u8 g_frame[MAX_FRAME_W*MAX_FRAME_H*4]; static int g_frame_w=480,g_frame_h=272; static CRITICAL_SECTION g_cs; static volatile LONG g_ready;
+static HWND g_hwnd;
+static CRITICAL_SECTION g_cs;
+static volatile LONG g_ready;
+// The render thread owns back, WM_PAINT owns front. Only swap pointers
+// under the lock so a slow repaint can safely skip intermediate frames.
+typedef struct {
+  int w,h,shared;
+  unsigned serial;
+  GLuint texture;
+  int tex_w,tex_h;
+  void* fence;
+  u8 pixels[FRAME_BYTES];
+} Frame;
+static Frame frames[3];
+static Frame *front=&frames[0], *pending=&frames[1], *back=&frames[2];
+static int have_pending;
+u8* plat_frame_buffer(void) { back->shared=0; return back->pixels; }
 static volatile LONG g_cap, capture_click, g_wheel; static POINT g_center;   // capture: cursor is polled and re-centred in plat_look
 static void cap_enter(HWND h) {
   RECT cr; GetClientRect(h, &cr); POINT c = { cr.right / 2, cr.bottom / 2 }; ClientToScreen(h, &c); g_center = c;
@@ -34,7 +48,6 @@ static int smooth=1, display_gl, display_mode=MODE_WINDOW_960, render_scale=1;
 static int release_key=VK_F1, filter_key=VK_F2;
 static HWND settings_hwnd, mode_value, render_value, filter_value, release_value, filter_key_value, status_text;
 static wchar_t config_path[MAX_PATH];
-static u8 display_frame[MAX_FRAME_W*MAX_FRAME_H*4];
 static GLuint display_tex; static int display_tex_w,display_tex_h;
 
 static const struct { int vk; const wchar_t* name; } hotkeys[] = {
@@ -115,6 +128,76 @@ static void apply_display_mode(int mode) {
   InvalidateRect(h,NULL,FALSE);
 }
 
+// Either context can start first. Join their object namespaces before the
+// second creates any textures. A failed share leaves the CPU handoff intact.
+static SRWLOCK context_lock=SRWLOCK_INIT;
+static HGLRC first_context;
+static volatile LONG shared_ready;
+static void* (APIENTRY *make_fence)(GLenum,GLbitfield);
+static void (APIENTRY *wait_fence)(void*,GLbitfield,u64);
+static void (APIENTRY *delete_fence)(void*);
+
+static PROC sync_proc(const char* name) {
+  PROC p=wglGetProcAddress(name);
+  return (uintptr_t)p<=3 || (intptr_t)p==-1 ? NULL : p;
+}
+
+int plat_make_current(HDC dc,HGLRC context) {
+  AcquireSRWLockExclusive(&context_lock);
+  int shared=first_context && !getenv("RTV_GL_READBACK") && wglShareLists(first_context,context);
+  int ok=wglMakeCurrent(dc,context);
+  if (ok && !first_context) first_context=context;
+  if (ok && shared) {
+    make_fence=(void*)sync_proc("glFenceSync");
+    wait_fence=(void*)sync_proc("glWaitSync");
+    delete_fence=(void*)sync_proc("glDeleteSync");
+    if (make_fence && wait_fence && delete_fence) InterlockedExchange(&shared_ready,1);
+  }
+  ReleaseSRWLockExclusive(&context_lock);
+  return ok;
+}
+
+// A CPU pointer swap alone cannot order commands on two GL queues. Each
+// owner fences its last use, including repeated paints of the same frame.
+static void frame_wait(Frame* frame) {
+  if (!frame->fence) return;
+  wait_fence(frame->fence,0,UINT64_MAX);
+  delete_fence(frame->fence);
+  frame->fence=NULL;
+}
+static void frame_signal(Frame* frame) {
+  frame->fence=make_fence(0x9117,0); // GL_SYNC_GPU_COMMANDS_COMPLETE
+  if (frame->fence) glFlush();
+  else glFinish();
+}
+
+int plat_copy_gpu_frame(int w,int h) {
+  static int failed,logged;
+  if (failed || !InterlockedCompareExchange(&g_ready,0,0) || !display_gl ||
+      !InterlockedCompareExchange(&shared_ready,0,0)) return 0;
+  frame_wait(back);
+  if (!back->texture) glGenTextures(1,&back->texture);
+  glBindTexture(GL_TEXTURE_2D,back->texture);
+  if (back->tex_w!=w || back->tex_h!=h) {
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,0x812f);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    back->tex_w=w;
+    back->tex_h=h;
+  }
+  glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);
+  GLenum error=glGetError();
+  if (error || !back->texture) {
+    rtv_log("GL presentation copy failed (%x), using readback\n",error);
+    failed=1;
+    return 0;
+  }
+  frame_signal(back);
+  back->shared=1;
+  if (!logged) { rtv_log("Display: shared GPU frames enabled\n"); logged=1; }
+  return 1;
+}
+
 static int init_display(HDC dc) {
   PIXELFORMATDESCRIPTOR fmt={0};
   fmt.nSize=sizeof fmt;
@@ -125,7 +208,7 @@ static int init_display(HDC dc) {
   int index=ChoosePixelFormat(dc,&fmt);
   if (!index || !SetPixelFormat(dc,index,&fmt)) return 0;
   HGLRC context=wglCreateContext(dc);
-  if (!context || !wglMakeCurrent(dc,context)) {
+  if (!context || !plat_make_current(dc,context)) {
     if (context) wglDeleteContext(context);
     return 0;
   }
@@ -135,6 +218,9 @@ static int init_display(HDC dc) {
   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,0x812f);
   glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,480,272,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
   if (glGetError()!=GL_NO_ERROR) {
+    AcquireSRWLockExclusive(&context_lock);
+    if (first_context==context) first_context=NULL;
+    ReleaseSRWLockExclusive(&context_lock);
     wglMakeCurrent(NULL,NULL);
     wglDeleteContext(context);
     return 0;
@@ -147,29 +233,57 @@ static int init_display(HDC dc) {
 
 static void paint_frame(HDC dc,int width,int height) {
   if (!width || !height) return;
-  int frame_w,frame_h;
   EnterCriticalSection(&g_cs);
-  frame_w=g_frame_w; frame_h=g_frame_h;
-  memcpy(display_frame,g_frame,(size_t)frame_w*frame_h*4);
+  int fresh=have_pending;
+  if (fresh) {
+    Frame* old=front; front=pending; pending=old;
+    have_pending=0;
+  }
   LeaveCriticalSection(&g_cs);
+  if (!front->w) return;
+  int frame_w=front->w,frame_h=front->h;
+  u8* display_frame=front->pixels;
   int x,y,dw,dh; fit_image(width,height,frame_w,frame_h,&x,&y,&dw,&dh);
   if (display_gl) {
     glViewport(0,0,width,height);
     glClearColor(0,0,0,1); glClear(GL_COLOR_BUFFER_BIT);
     glViewport(x,height-y-dh,dw,dh);
+    if (front->shared) frame_wait(front);
+    glBindTexture(GL_TEXTURE_2D,front->shared ? front->texture : display_tex);
     int filter=smooth ? GL_LINEAR : GL_NEAREST;
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,filter);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,filter);
-    if (frame_w!=display_tex_w || frame_h!=display_tex_h) {
+    if (!front->shared && (frame_w!=display_tex_w || frame_h!=display_tex_h)) {
       glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,frame_w,frame_h,0,GL_RGBA,GL_UNSIGNED_BYTE,display_frame);
       display_tex_w=frame_w; display_tex_h=frame_h;
-    } else glTexSubImage2D(GL_TEXTURE_2D,0,0,0,frame_w,frame_h,GL_RGBA,GL_UNSIGNED_BYTE,display_frame);
+    } else if (!front->shared && fresh) glTexSubImage2D(GL_TEXTURE_2D,0,0,0,frame_w,frame_h,GL_RGBA,GL_UNSIGNED_BYTE,display_frame);
     glBegin(GL_QUADS);
     glTexCoord2f(0,0); glVertex2f(-1,1);
     glTexCoord2f(1,0); glVertex2f(1,1);
     glTexCoord2f(1,1); glVertex2f(1,-1);
     glTexCoord2f(0,1); glVertex2f(-1,-1);
     glEnd();
+    // Read the final window only on request, including filtering and bars.
+    static int capture=-1;
+    if (capture<0) capture=getenv("RTV_DUMP_DISPLAY")!=NULL;
+    if (capture && fresh && front->serial%100==1) {
+      char path[512];
+      snprintf(path,sizeof path,"%s/window_%05u.ppm",getenv("RTV_DUMP_DISPLAY"),front->serial/100);
+      FILE* file=fopen(path,"wb");
+      if (file) {
+        u8* data=malloc((size_t)width*height*3);
+        if (data) {
+          glPixelStorei(GL_PACK_ALIGNMENT,1);
+          glReadPixels(0,0,width,height,GL_RGB,GL_UNSIGNED_BYTE,data);
+          glPixelStorei(GL_PACK_ALIGNMENT,4);
+          fprintf(file,"P6\n%d %d\n255\n",width,height);
+          for (int y=height-1;y>=0;y--) fwrite(data+(size_t)y*width*3,3,width,file);
+          free(data);
+        }
+        fclose(file);
+      }
+    }
+    if (front->shared) frame_signal(front);
     SwapBuffers(dc);
     return;
   }
@@ -179,7 +293,7 @@ static void paint_frame(HDC dc,int width,int height) {
   bi.bmiHeader.biHeight=-frame_h;
   bi.bmiHeader.biPlanes=1;
   bi.bmiHeader.biBitCount=32;
-  for (int i=0;i<frame_w*frame_h*4;i+=4) {
+  if (fresh) for (int i=0;i<frame_w*frame_h*4;i+=4) {
     u8 r=display_frame[i];
     display_frame[i]=display_frame[i+2];
     display_frame[i+2]=r;
@@ -364,10 +478,14 @@ static DWORD WINAPI win_thread(LPVOID p) {
     TranslateMessage(&m); DispatchMessageA(&m);
   } return 0;
 }
-void plat_present(const u8* rgba, int w, int h) {
-  if (!rgba || w<1 || h<1 || w>MAX_FRAME_W || h>MAX_FRAME_H) return;
+void plat_present(int w,int h) {
+  if (w<1 || h<1 || w>MAX_FRAME_W || h>MAX_FRAME_H) return;
   static int started; if (!started) { started = 1; InitializeCriticalSection(&g_cs); CreateThread(NULL, 0, win_thread, NULL, 0, NULL); }
-  EnterCriticalSection(&g_cs); memcpy(g_frame,rgba,(size_t)w*h*4); g_frame_w=w; g_frame_h=h; LeaveCriticalSection(&g_cs);
+  back->w=w; back->h=h; back->serial=g_present_count;
+  EnterCriticalSection(&g_cs);
+  Frame* old=pending; pending=back; back=old;
+  have_pending=1;
+  LeaveCriticalSection(&g_cs);
   if (g_ready && g_hwnd) InvalidateRect(g_hwnd, NULL, FALSE);
 }
 typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } XPad;
@@ -378,7 +496,9 @@ unsigned rtv_script_buttons(void);
 void rtv_script_mouse(int* dx, int* dy);
 static int g_pad_rx, g_pad_ry;   // right stick, -32768..32767, refreshed by plat_buttons
 unsigned plat_buttons(u8* lx, u8* ly) {
-  unsigned m = rtv_script_buttons(); int sx = 128, sy = 128;
+  unsigned m = rtv_script_buttons();
+  int sx=(m & 0x20000) ? 1 : 128, sy=(m & 0x10000) ? 1 : 128; // scripted left and forward
+  m &= 0xffff;
   int focus = !g_hwnd || GetForegroundWindow() == g_hwnd;
   if (focus) {
     static const struct { int vk; unsigned bit; } kmap[] = {

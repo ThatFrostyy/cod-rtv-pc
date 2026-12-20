@@ -5,12 +5,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #ifndef _WIN32
-void plat_present(const u8* rgba, int w, int h) { (void)rgba; (void)w; (void)h; }
+u8* plat_frame_buffer(void) { static u8 pixels[FRAME_BYTES]; return pixels; }
+void plat_present(int w,int h) { (void)w; (void)h; }
 unsigned rtv_script_buttons(void);
-// The first bit above the PSP button mask holds forward for campaign tests.
+// Extra bits above the PSP button mask hold forward and strafe left in campaign tests.
 unsigned plat_buttons(u8* lx, u8* ly) {
   unsigned keys = rtv_script_buttons();
-  *lx = 128;
+  *lx = (keys & 0x20000) ? 1 : 128;
   *ly = (keys & 0x10000) ? 1 : 128;
   return keys & 0xffff;
 }

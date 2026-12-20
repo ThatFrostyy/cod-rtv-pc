@@ -24,7 +24,7 @@ enum { W_NONE, W_DELAY, W_SEMA, W_EVF, W_VBLANK, W_END, W_SLEEP };
 struct GThread {
   int uid, used; char name[32]; u32 entry; int prio; u32 stack_base, stack_size, attr;
   int state, wait, timed_out; u64 wake_us; u64 seq; int wait_obj, wait_n; u32 wait_bits, wait_mode, wait_out;
-  CPU cpu; pthread_t th; pthread_cond_t cv; int host_started; jmp_buf exit_jb; int exit_status;
+  CPU cpu; pthread_t th; pthread_cond_t cv; int host_started, remove; jmp_buf exit_jb; int exit_status;
   u32 arg_size, arg_ptr;
 };
 #define MAXT 64
@@ -32,6 +32,7 @@ static GThread g_threads[MAXT];
 static GThread g_host;               // the process' original thread; idles forever
 GThread* g_cur;
 static pthread_mutex_t g_big = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t stopped = PTHREAD_COND_INITIALIZER;
 static int g_uid = 0x1000; static u64 g_seq;
 static u64 g_last_vbl;
 
@@ -75,7 +76,9 @@ static void* thread_main(void* p);
 static void start_host(GThread* t) {
   t->host_started = 1; pthread_cond_init(&t->cv, NULL);
   pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 64u << 20); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
-  if (pthread_create(&t->th, &at, thread_main, t)) rtv_fatal("pthread_create failed");
+  int err = pthread_create(&t->th, &at, thread_main, t);
+  pthread_attr_destroy(&at);
+  if (err) rtv_fatal("pthread_create failed");
 }
 
 // give the CPU to the best runnable thread. `me` already has its new state set.
@@ -105,7 +108,8 @@ static void switch_from(GThread* me) {
   next->state = TS_RUNNING; g_cur = next;
   if (!next->host_started) start_host(next); else pthread_cond_signal(&next->cv);
   if (me->state == TS_DORMANT) return;              // exiting thread: just leave
-  while (g_cur != me) pthread_cond_wait(&me->cv, &g_big);
+  while (g_cur != me && !me->remove) pthread_cond_wait(&me->cv, &g_big);
+  if (me->remove) longjmp(me->exit_jb, 1);
 }
 
 static void block(int why, int obj, u64 timeout_us) {
@@ -187,8 +191,15 @@ static void* thread_main(void* p) {
     t->exit_status = (int)c->r[2];
   }
   t->state = TS_DORMANT; t->host_started = 0;
-  thread_end_wake(t);
-  switch_from(t);
+  pthread_cond_destroy(&t->cv);
+  if (g_cur != t) {
+    // A different thread is deleting this parked worker. It owns cleanup.
+    pthread_cond_signal(&stopped);
+  } else {
+    thread_end_wake(t);
+    if (t->remove) { guest_free(t->stack_base); t->used = 0; }
+    switch_from(t);
+  }
   pthread_mutex_unlock(&g_big);
   return NULL;
 }
@@ -206,13 +217,29 @@ int gs_start_thread(int uid, u32 argsize, u32 argp) {
   GThread* t = by_uid(uid); if (!t) return ERR_UNKNOWN_THID; if (t->state != TS_DORMANT) return ERR_NOT_DORMANT;
   t->arg_size = argsize; t->arg_ptr = argp; t->state = TS_READY; return 0;
 }
-void gs_exit_current(int status) { GThread* t = g_cur; t->exit_status = status; longjmp(t->exit_jb, 1); }
+void gs_exit_current(int status, int remove) {
+  GThread* t = g_cur;
+  t->exit_status = status;
+  t->remove = remove;
+  longjmp(t->exit_jb, 1);
+}
 int gs_delete_thread(int uid, int terminate) {
-  GThread* t = by_uid(uid); if (!t) return ERR_UNKNOWN_THID;
-  if (t->state != TS_DORMANT) { if (!terminate) return 0x800201A4; t->state = TS_DORMANT; thread_end_wake(t); /* host thread parks forever */ }
-  if (t->host_started) { /* leave host thread parked */ }
-  if (!t->host_started) { guest_free(t->stack_base); t->used = 0; }
-  else t->used = 0;
+  GThread* t = by_uid(uid);
+  if (!t) return ERR_UNKNOWN_THID;
+  if (t->state != TS_DORMANT) {
+    if (!terminate) return 0x800201A4;
+    if (t == g_cur) gs_exit_current(0, 1);
+    // Wait for the parked worker to leave its condition variable before
+    // reusing the slot, stack or saved CPU state.
+    if (t->host_started) {
+      t->remove = 1;
+      pthread_cond_signal(&t->cv);
+      while (t->host_started) pthread_cond_wait(&stopped, &g_big);
+    }
+    thread_end_wake(t);
+  }
+  guest_free(t->stack_base);
+  t->used = 0;
   return 0;
 }
 int gs_wait_thread_end(int uid, u32 timeout_ptr) {

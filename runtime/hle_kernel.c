@@ -13,8 +13,8 @@ static u32 a32(u32 p, int i) { return *(u32*)gptr(p + 4 * i); }
 // ---- threads ----
 H(sceKernelCreateThread) { RET(gs_create_thread(gstr(A0), A1, (int)A2, A3, A4)); }
 H(sceKernelStartThread) { RET(gs_start_thread((int)A0, A1, A2)); }
-H(sceKernelExitThread) { gs_exit_current((int)A0); }
-H(sceKernelExitDeleteThread) { gs_exit_current((int)A0); }
+H(sceKernelExitThread) { gs_exit_current((int)A0, 0); }
+H(sceKernelExitDeleteThread) { gs_exit_current((int)A0, 1); }
 H(sceKernelDeleteThread) { RET(gs_delete_thread((int)A0, 0)); }
 H(sceKernelTerminateDeleteThread) { RET(gs_delete_thread((int)A0, 1)); }
 H(sceKernelWaitThreadEnd) { RET(gs_wait_thread_end((int)A0, A1)); }
@@ -48,7 +48,9 @@ typedef struct { int uid, used; u32 base, bsize, n; u8 busy[256]; } Fpl;
 static Fpl g_fpl[32]; static int g_fuid = 0x3000;
 H(sceKernelCreateFpl) {
   for (int i = 0; i < 32; i++) if (!g_fpl[i].used) { Fpl* f = &g_fpl[i]; memset(f, 0, sizeof *f);
-    f->bsize = (A3 + 63) & ~63u; f->n = A4 > 256 ? 256 : A4; f->base = guest_alloc(f->bsize * f->n, 256, 0, "fpl");
+    if (!A3 || A3 > GUEST_RAM_SIZE || !A4 || A4 > 256 ||
+        (u64)((A3 + 63) & ~63u) * A4 > GUEST_RAM_SIZE) { RET(0x80020190); return; }
+    f->bsize = (A3 + 63) & ~63u; f->n = A4; f->base = guest_alloc(f->bsize * f->n, 256, 0, "fpl");
     if (!f->base) { RET(0x80020190); return; } f->used = 1; f->uid = g_fuid++; RET(f->uid); return; }
   RET(0x80020190);
 }
@@ -66,6 +68,8 @@ H(sceKernelAllocPartitionMemory) {
   u32 type = A2, size = A3, addr = A4; u32 p = guest_alloc(size, type == 2 ? 4096 : 256, type == 1, gstr(A1)); (void)addr;
   if (!p) { RET(0x80000022); return; }
   for (int i = 0; i < 256; i++) if (!g_mb[i].used) { g_mb[i].used = 1; g_mb[i].uid = g_mbuid++; g_mb[i].addr = p; RET(g_mb[i].uid); return; }
+  guest_free(p);
+  rtv_log("Partition handle table full (%u bytes requested)\n",size);
   RET(0x80000022);
 }
 H(sceKernelFreePartitionMemory) { for (int i = 0; i < 256; i++) if (g_mb[i].used && g_mb[i].uid == (int)A0) { guest_free(g_mb[i].addr); g_mb[i].used = 0; RET(0); return; } RET(0x800200CB); }

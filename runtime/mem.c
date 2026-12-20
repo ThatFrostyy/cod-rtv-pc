@@ -36,8 +36,12 @@ static LONG WINAPI rtv_unhandled_exception(EXCEPTION_POINTERS* e) {
   DWORD code=e&&e->ExceptionRecord?e->ExceptionRecord->ExceptionCode:0;
   void* at=e&&e->ExceptionRecord?e->ExceptionRecord->ExceptionAddress:NULL;
   if (g_log_handle!=INVALID_HANDLE_VALUE) {
-    char message[128]; int n=snprintf(message,sizeof message,
-      "\r\nCRASH: unhandled Windows exception 0x%08lx at %p\r\n",(unsigned long)code,at);
+    uintptr_t base=(uintptr_t)GetModuleHandleW(NULL);
+    uintptr_t fault=code==EXCEPTION_ACCESS_VIOLATION && e->ExceptionRecord->NumberParameters>=2
+      ? e->ExceptionRecord->ExceptionInformation[1] : 0;
+    char message[256]; int n=snprintf(message,sizeof message,
+      "\r\nCRASH: unhandled Windows exception 0x%08lx at %p (exe base %p, access %p, guest base %p)\r\n",
+      (unsigned long)code,at,(void*)base,(void*)fault,(void*)g_mem);
     if (n>0) { DWORD written; WriteFile(g_log_handle,message,(DWORD)n,&written,NULL); FlushFileBuffers(g_log_handle); }
   }
   return EXCEPTION_EXECUTE_HANDLER;
@@ -120,6 +124,13 @@ static void install_segv(void) { struct sigaction sa; memset(&sa, 0, sizeof sa);
 #else
 static void install_segv(void) {}
 #endif
+int guest_mapped(u32 addr,u64 bytes) {
+  u32 p=GP(addr);
+  return (p>=GUEST_RAM_BASE && p<GUEST_RAM_END && bytes<=GUEST_RAM_END-p) ||
+         (p>=VRAM_BASE && p<VRAM_BASE+VRAM_SIZE && bytes<=VRAM_BASE+VRAM_SIZE-p) ||
+         (p>=SCRATCH && p<SCRATCH+SCRATCH_SZ && bytes<=SCRATCH+SCRATCH_SZ-p);
+}
+
 void mem_init(void) {
   install_segv();
 #ifdef _WIN32
@@ -129,6 +140,7 @@ void mem_init(void) {
   if (g_mem == MAP_FAILED) g_mem = NULL;
 #endif
   if (!g_mem) rtv_fatal("cannot reserve guest address space");
+  rtv_log("Guest RAM: %u MiB\n",GUEST_RAM_SIZE >> 20);
   commit(GUEST_RAM_BASE, GUEST_RAM_SIZE); commit(VRAM_BASE, VRAM_SIZE); commit(SCRATCH, SCRATCH_SZ);
   const char* t = getenv("RTV_TRACE"); g_trace = t && *t == '1';
 }
@@ -144,15 +156,33 @@ int load_image(const char* path) {
 // ---- guest heap: user partition above the image ----
 typedef struct Blk { u32 addr, size; int used; char name[24]; struct Blk* next; } Blk;
 static Blk* heap_head;
+static u32 heap_used, heap_peak, heap_blocks;
+static int heap_trace;
 #define HEAP_LO 0x08BF0000u
 #define HEAP_HI GUEST_RAM_END
 static void heap_init(void) {
-  heap_head = calloc(1, sizeof(Blk)); heap_head->addr = HEAP_LO; heap_head->size = HEAP_HI - HEAP_LO;
+  heap_trace = getenv("RTV_MEMSTATS") != NULL;
+  heap_head = calloc(1, sizeof(Blk));
+  if (!heap_head) rtv_fatal("Cannot initialize guest heap");
+  heap_head->addr = HEAP_LO; heap_head->size = HEAP_HI - HEAP_LO;
+}
+void guest_heap_report(unsigned frame) {
+  if (!heap_trace) return;
+  rtv_log("Heap frame=%u used=%u peak=%u blocks=%u free=%u largest=%u\n",
+          frame,heap_used,heap_peak,heap_blocks,guest_free_bytes(),guest_max_free());
+}
+static u32 alloc_failed(const char* name,u32 size) {
+  rtv_log("Allocation failed: %.23s requested=%u free=%u largest=%u blocks=%u\n",
+          name ? name : "unknown",size,guest_free_bytes(),guest_max_free(),heap_blocks);
+  return 0;
 }
 static u32 al(u32 v, u32 a) { return (v + a - 1) & ~(a - 1); }
 u32 guest_alloc(u32 size, u32 align, int high, const char* name) {
   if (!heap_head) heap_init();
-  if (align < 64) align = 64; size = al(size ? size : 1, 64);
+  if (align < 64) align = 64;
+  if (size > HEAP_HI-HEAP_LO || align > GUEST_RAM_SIZE || (align & (align-1)))
+    return alloc_failed(name,size);
+  size = al(size ? size : 1, 64);
   Blk* pick = NULL; u32 paddr = 0;
   for (Blk* b = heap_head; b; b = b->next) {
     if (b->used) continue;
@@ -162,11 +192,11 @@ u32 guest_alloc(u32 size, u32 align, int high, const char* name) {
     if (start + size > end) continue;
     pick = b; paddr = start; if (!high) break; // for high keep scanning for the last fit
   }
-  if (!pick) return 0;
+  if (!pick) return alloc_failed(name,size);
   Blk *pre = NULL, *post = NULL;
-  if (paddr > pick->addr) { pre = calloc(1, sizeof(Blk)); pre->addr = pick->addr; pre->size = paddr - pick->addr; }
+  if (paddr > pick->addr) { pre = calloc(1, sizeof(Blk)); if (!pre) return alloc_failed(name,size); pre->addr = pick->addr; pre->size = paddr - pick->addr; }
   u32 pend = pick->addr + pick->size;
-  if (paddr + size < pend) { post = calloc(1, sizeof(Blk)); post->addr = paddr + size; post->size = pend - (paddr + size); }
+  if (paddr + size < pend) { post = calloc(1, sizeof(Blk)); if (!post) { free(pre); return alloc_failed(name,size); } post->addr = paddr + size; post->size = pend - (paddr + size); }
   // rewrite pick as the used block
   Blk* nx = pick->next; pick->addr = paddr; pick->size = size; pick->used = 1; strncpy(pick->name, name ? name : "", 23);
   if (post) { post->next = nx; pick->next = post; }
@@ -174,11 +204,21 @@ u32 guest_alloc(u32 size, u32 align, int high, const char* name) {
     if (heap_head == pick) { pre->next = pick; heap_head = pre; }
     else { Blk* p = heap_head; while (p->next != pick) p = p->next; p->next = pre; pre->next = pick; }
   }
+  heap_blocks++;
+  heap_used += size;
+  if (heap_used > heap_peak) heap_peak = heap_used;
+  if (heap_trace && size >= (1u<<20)) rtv_log("Heap allocated %s %u at %08x\n",pick->name,size,paddr);
   memset(g_mem + GP(paddr), 0, size);
   return paddr;
 }
 void guest_free(u32 addr) {
-  for (Blk* b = heap_head; b; b = b->next) if (b->used && b->addr == addr) { b->used = 0; break; }
+  for (Blk* b = heap_head; b; b = b->next) if (b->used && b->addr == addr) {
+    if (heap_trace && b->size >= (1u<<20)) rtv_log("Heap freed %s %u at %08x\n",b->name,b->size,addr);
+    heap_blocks--;
+    heap_used -= b->size;
+    b->used = 0;
+    break;
+  }
   for (Blk* b = heap_head; b && b->next;) { // coalesce
     if (!b->used && !b->next->used) { Blk* d = b->next; b->size += d->size; b->next = d->next; free(d); } else b = b->next;
   }

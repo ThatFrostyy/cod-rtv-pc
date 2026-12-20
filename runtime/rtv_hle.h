@@ -6,7 +6,7 @@
 // The game sizes its streaming heap from the available user partition.
 // 32 MiB runs out at the MG42 checkpoint in Altavilla.
 #define GUEST_RAM_BASE 0x08000000u
-#define GUEST_RAM_SIZE (40u << 20)
+#define GUEST_RAM_SIZE (256u << 20)
 #define GUEST_RAM_END (GUEST_RAM_BASE + GUEST_RAM_SIZE)
 
 typedef struct { u32 addr; const char* lib; u32 nid; const char* name; } StubInfo;
@@ -38,6 +38,8 @@ void rtv_fatal(const char* fmt, ...) __attribute__((noreturn));
 // memory / loader (mem.c)
 #define PSP_BASE   0x08810000u
 void mem_init(void);
+void guest_heap_report(unsigned frame);
+int guest_mapped(u32 addr,u64 bytes);
 u32  guest_alloc(u32 size, u32 align, int high, const char* name);   // returns guest addr or 0
 void guest_free(u32 addr);
 u32  guest_free_bytes(void);
@@ -56,7 +58,7 @@ GThread* gs_cur(void);
 const char* gs_cur_name(void);
 int  gs_create_thread(const char* name, u32 entry, int prio, u32 stack_size, u32 attr);
 int  gs_start_thread(int uid, u32 argsize, u32 argp);
-void gs_exit_current(int status) __attribute__((noreturn));
+void gs_exit_current(int status, int remove) __attribute__((noreturn));
 int  gs_delete_thread(int uid, int terminate);
 int  gs_wait_thread_end(int uid, u32 timeout_ptr);
 int  gs_change_prio(int uid, int prio);

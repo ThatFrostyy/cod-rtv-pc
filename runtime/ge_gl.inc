@@ -1,7 +1,8 @@
 // Optional desktop GL acceleration for textured, transformed triangles.
-// CPU vertex processing and guest VRAM are shared with the software path.
+// Guest VRAM stays authoritative at display-list boundaries.
 #if (defined(__linux__) || defined(_WIN64)) && !defined(RTV_FTRACE)
 #include "ge_gl_api.inc"
+#include "ge_vertex.inc"
 extern u32 g_disp_fb;
 enum {
   TEX2D=0x0de1, FBO=0x8d40, RGBA=0x1908, DEPTH=0x1902, UBYTE=0x1401,
@@ -12,7 +13,15 @@ enum {
   PACK_ROW=0xd02, UNPACK_ROW=0xcf2
 };
 #define GPU_SURFACES 2
-typedef struct { int valid; unsigned fbo,stage_fbo,tex[4]; Surf surface; } GpuSurface;
+typedef struct {
+  int valid;
+  unsigned fbo,stage_fbo,tex[4];
+  Surf surface;
+  // Mirror the native staging textures after sync. Guest writes can bypass
+  // dirty tracking, but checking RAM needn't stall GL for two more reads.
+  u32 color[272][480];
+  u16 depth[272][480];
+} GpuSurface;
 static struct {
   int status, active, alpha_ref;
   pthread_t owner;
@@ -21,6 +30,7 @@ static struct {
   int active_surface, scale;
   unsigned program, depth_program;
   int replace, depth_image;
+  int raw, scales, uv, settings, projection, world, view, texgen, bone, ambient, diffuse, emission, global_light, light;
 } gpu;
 
 static unsigned compile_shader(unsigned kind, const char* source) {
@@ -72,11 +82,7 @@ static int init_gpu(void) {
   if (getenv("RTV_SOFTWARE") || getenv("RTV_GEDBG") || !open_gl_context()) return 0;
   const char* renderer = glGetString(0x1f01);
   if (!renderer || strstr(renderer,"llvmpipe") || strstr(renderer,"softpipe")) return 0;
-  unsigned vs = compile_shader(0x8b31,
-    "#version 330 compatibility\n"
-    "layout(location=0) in vec4 p;layout(location=1) in vec2 uv;layout(location=2) in vec4 c;"
-    "out vec2 st;out vec4 color;"
-    "void main(){gl_Position=vec4(p.x,-p.y,p.z,p.w);st=uv;color=c;}");
+  unsigned vs = compile_shader(0x8b31,vertex_shader);
   unsigned fs = compile_shader(0x8b30,
     "#version 330 compatibility\n"
     "in vec2 st;in vec4 color;uniform sampler2D image;uniform int ref,replaceTex;out vec4 pixel;"
@@ -105,6 +111,20 @@ static int init_gpu(void) {
   if (!ok) return 0;
   gpu.program=program;
   glUseProgram(program);
+  gpu.raw=glGetUniformLocation(program,"rawVertex");
+  gpu.scales=glGetUniformLocation(program,"scale");
+  gpu.uv=glGetUniformLocation(program,"uvTransform");
+  gpu.settings=glGetUniformLocation(program,"settings");
+  gpu.projection=glGetUniformLocation(program,"projection");
+  gpu.world=glGetUniformLocation(program,"world");
+  gpu.view=glGetUniformLocation(program,"view");
+  gpu.texgen=glGetUniformLocation(program,"texgen");
+  gpu.bone=glGetUniformLocation(program,"bone[0]");
+  gpu.ambient=glGetUniformLocation(program,"ambient");
+  gpu.diffuse=glGetUniformLocation(program,"diffuse");
+  gpu.emission=glGetUniformLocation(program,"emission");
+  gpu.global_light=glGetUniformLocation(program,"globalLight");
+  gpu.light=glGetUniformLocation(program,"light[0]");
   gpu.replace = glGetUniformLocation(program,"replaceTex");
   gpu.alpha_ref = glGetUniformLocation(program,"ref");
   gpu.depth_image=glGetUniformLocation(gpu.depth_program,"depthImage");
@@ -130,6 +150,7 @@ static void gpu_copy_depth(GpuSurface* t,unsigned source,unsigned target,int wid
   glDepthMask(1); glDepthRange(0.0,1.0); glColorMask(0,0,0,0);
   bind_image(source,NEAREST);
   glUseProgram(gpu.depth_program); glUniform1i(gpu.depth_image,0);
+  for (unsigned i=1;i<6;i++) glDisableVertexAttribArray(i);
   glVertexAttribPointer(0,2,FLOAT32,0,0,quad);
   glDrawArrays(5,0,4); // triangle strip
   glColorMask(1,1,1,1);
@@ -159,8 +180,17 @@ static int gpu_ensure_scale(void) {
   gpu.status=-1; return 0;
 }
 
+static void snapshot_stage(GpuSurface* t) {
+  const Surf* f=&t->surface;
+  for (int y=0;y<272;y++) {
+    memcpy(t->color[y],gptr(f->fb+y*f->fbstride*4),sizeof t->color[y]);
+    memcpy(t->depth[y],gptr(f->depth+y*f->depthstride*2),sizeof t->depth[y]);
+  }
+}
+
 static void gpu_sync(void) {
   if (!gpu.active) return;
+  u64 started=profiling ? now_us() : 0;
   GpuSurface* t=&gpu.surfaces[gpu.active_surface]; const Surf* f=&t->surface;
   int width=480*gpu.scale,height=272*gpu.scale;
   glBindFramebuffer(READ_FBO,t->fbo); glBindFramebuffer(DRAW_FBO,t->stage_fbo);
@@ -173,7 +203,9 @@ static void gpu_sync(void) {
   glPixelStorei(PACK_ROW,f->depthstride);
   glReadPixels(0,0,480,272,DEPTH,GL_U16,gptr(f->depth));
   glPixelStorei(PACK_ROW,0);
+  if (gpu.scale>1) snapshot_stage(t);
   gpu.active = 0;
+  if (profiling) { perf.sync++; perf.sync_us+=now_us()-started; }
 }
 
 static void upload_dirty(GpuSurface* t,const Surf* f,const u8* dirty,int all) {
@@ -186,6 +218,7 @@ static void upload_dirty(GpuSurface* t,const Surf* f,const u8* dirty,int all) {
     int w=480*gpu.scale,h=272*gpu.scale;
     glBlitFramebuffer(0,0,480,272,0,0,w,h,COLOR_BITS,LINEAR);
     if (gpu.scale==1) glBlitFramebuffer(0,0,480,272,0,0,w,h,DEPTH_BITS,NEAREST);
+    else gpu_copy_depth(t,t->tex[3],t->fbo,w,h);
     glPixelStorei(UNPACK_ROW,0);
     return;
   }
@@ -229,7 +262,8 @@ static void gpu_begin(const Surf* f,int surface) {
            t->surface.fbstride!=f->fbstride || t->surface.depthstride!=f->depthstride;
   if (full) { t->surface=*f; memset(dirty,1,sizeof dirty); }
   glBindFramebuffer(FBO,t->stage_fbo);
-  upload_dirty(t,f,dirty,full);
+  // One upload and one blit for transfers covering the complete surface.
+  upload_dirty(t,f,dirty,full || !memchr(dirty,0,sizeof dirty));
   glBindFramebuffer(FBO,t->fbo); glViewport(0,0,480*gpu.scale,272*gpu.scale);
   t->valid=1; t->surface=*f; gpu.active_surface=surface; gpu.active=1;
 }
@@ -319,21 +353,162 @@ static void toggle(unsigned state, int enabled) {
   if (enabled) glEnable(state); else glDisable(state);
 }
 
-static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, int type, int count) {
+static int gpu_target(const Surf* f) {
+  u32 color=GP(f->fb),depth=GP(f->depth);
+  u32 color_end=color+272*f->fbstride*4,depth_end=depth+272*f->depthstride*2;
+  return f->fmt==3 && !f->sx1 && !f->sy1 && f->sx2==479 && f->sy2==271 &&
+         f->fbstride>=480 && f->depthstride>=480 &&
+         color>=0x04000000 && color_end<=0x04200000 &&
+         depth>=0x04000000 && depth_end<=0x04200000 &&
+         (depth>=color_end || color>=depth_end);
+}
+
+static int gpu_start(const Surf* f) {
+  if (!gpu.status) gpu.status = init_gpu() ? 1 : -1;
+  if (gpu.status<0 || !pthread_equal(gpu.owner,pthread_self())) return 0;
+  if (!gpu_ensure_scale()) return 0;
+  int surface=gpu_select_surface(f);
+  gpu_begin(f,surface);
+  return 1;
+}
+
+// The game clears depth in adjacent vertical strips between the world and
+// weapon passes. Keep color at full resolution throughout both passes.
+static int gpu_clear_depth(const Surf* f,const Vtx* v,unsigned count) {
+  if (!gpu_target(f) || (count&1) || !count) return 0;
+  float z=v[1].z;
+  int right=0;
+  for (unsigned i=0;i<count;i+=2) {
+    const Vtx *a=v+i,*b=a+1;
+    if (b->z!=z || !(a->y<=0.5f && b->y>271.5f) ||
+        !(a->x<=right+0.5f && b->x>right+0.5f && b->x<=1024.f)) return 0;
+    right=(int)ceilf(b->x-0.5f);
+  }
+  if (right<480 || !isfinite(z) || !gpu_start(f)) return 0;
+  glDepthMask(1);
+  glClearDepth(floorf(z+0.5f)/65535.0);
+  glClear(DEPTH_BITS);
+  return 1;
+}
+
+// Bind the guest's interleaved vertex stream directly. OpenGL compatibility
+// client arrays are consumed by the draw call, before guest memory can change.
+static void vertex_array(unsigned slot,int count,unsigned type,int normalize,
+                         const VType* vt,int offset) {
+  if (count) {
+    glEnableVertexAttribArray(slot);
+    glVertexAttribPointer(slot,count,type,normalize,vt->size,gptr(g_vaddr+offset));
+  } else {
+    glDisableVertexAttribArray(slot);
+    glVertexAttrib4f(slot,0,0,0,1);
+  }
+}
+
+static int vertex_stream_valid(const VType* vt,unsigned count) {
+  if (vt->idx==3 || vt->morph!=1 || (vt->col && vt->col<4)) return 0;
+  unsigned vertices=count;
+  if (vt->idx) {
+    unsigned bytes=count*tsize(vt->idx);
+    if (!guest_mapped(g_iaddr,bytes)) return 0;
+    gpu_access(g_iaddr,bytes);
+    unsigned last=0;
+    for (unsigned i=0;i<count;i++) {
+      unsigned index=vt->idx==1 ? LD8(g_iaddr+i) : LD16(g_iaddr+2*i);
+      if (index>last) last=index;
+    }
+    vertices=last+1;
+  }
+  unsigned bytes=vertices*vt->size;
+  if (!guest_mapped(g_vaddr,bytes)) return 0;
+  gpu_access(g_vaddr,bytes);
+  return 1;
+}
+
+static void set_lighting(GeState* s,const VType* vt) {
+  float global[4];
+  rgb24(R(0x5c),global);
+  global[3]=(R(0x5d)&255)/255.f;
+  glUniform4fv(gpu.global_light,1,global);
+  if (!(R(0x17)&1)) return;
+
+  float ambient[4],diffuse[4],emission[4]={0};
+  rgb24(R(0x55),ambient);
+  rgb24(R(0x56),diffuse);
+  rgb24(R(0x54),emission);
+  // Negative alpha selects the per-vertex material color.
+  ambient[3]=vt->col && (R(0x53)&1) ? -1.f : (R(0x58)&255)/255.f;
+  diffuse[3]=vt->col && (R(0x53)&2) ? -1.f : 0.f;
+  glUniform4fv(gpu.ambient,1,ambient);
+  glUniform4fv(gpu.diffuse,1,diffuse);
+  glUniform4fv(gpu.emission,1,emission);
+  float lights[20][4]={{0}};
+  for (int l=0;l<4;l++) {
+    float (*data)[4]=lights+5*l;
+    if (!(R(0x18+l)&1)) { data[0][3]=-1.f; continue; }
+    unsigned kind=(R(0x5f+l)>>8)&3;
+    data[0][3]=(float)kind;
+    for (int k=0;k<3;k++) {
+      data[0][k]=fbits(R(0x63+3*l+k));
+      if (kind) data[3][k]=fbits(R(0x7b+3*l+k));
+      if (kind==2) data[4][k]=fbits(R(0x6f+3*l+k));
+    }
+    rgb24(R(0x8f+3*l),data[1]);
+    rgb24(R(0x90+3*l),data[2]);
+    data[3][3]=fbits(R(0x8b+l));
+    data[4][3]=fbits(R(0x87+l));
+  }
+  glUniform4fv(gpu.light,20,lights[0]);
+}
+
+static void draw_stream(GeState* s,const VType* vt,int type,int count) {
+  static const unsigned signed_type[]={0,0x1400,0x1402,FLOAT32};
+  static const unsigned unsigned_type[]={0,UBYTE,GL_U16,FLOAT32};
+  static const float factor[]={1,1.f/128,1.f/32768,1};
+  static const float normal_factor[]={1,1.f/127,1.f/32767,1};
+  float scales[]={factor[vt->pos],factor[vt->tc],normal_factor[vt->nrm],factor[vt->wgt]};
+  float settings[]={vt->nweights,R(0x17)&1,R(0xc0)&3,(R(0xc0)>>8)&3};
+  float uv[]={fbits(R(0x48)),fbits(R(0x49)),fbits(R(0x4a)),fbits(R(0x4b))};
+  glUniform1i(gpu.raw,1+vt->col);
+  glUniform4fv(gpu.scales,1,scales);
+  glUniform4fv(gpu.settings,1,settings);
+  glUniform4fv(gpu.uv,1,uv);
+  glUniformMatrix4fv(gpu.projection,1,0,g_proj);
+  glUniformMatrix4x3fv(gpu.world,1,0,g_world);
+  glUniformMatrix4x3fv(gpu.view,1,0,g_view);
+  if ((R(0xc0)&3)==1) glUniformMatrix4x3fv(gpu.texgen,1,0,g_tgen);
+  if (vt->nweights) glUniformMatrix4x3fv(gpu.bone,vt->nweights,0,g_bone[0]);
+  set_lighting(s,vt);
+
+  vertex_array(0,3,signed_type[vt->pos],0,vt,vt->off_pos);
+  vertex_array(1,vt->tc ? 2 : 0,unsigned_type[vt->tc],0,vt,vt->off_tc);
+  if (vt->col==7) vertex_array(2,4,UBYTE,1,vt,vt->off_col);
+  else vertex_array(2,vt->col ? 1 : 0,GL_U16,0,vt,vt->off_col);
+  vertex_array(3,vt->nrm ? 3 : 0,signed_type[vt->nrm],0,vt,vt->off_n);
+  int n=vt->nweights;
+  vertex_array(4,n>4 ? 4 : n,unsigned_type[vt->wgt],0,vt,vt->off_w);
+  vertex_array(5,n>4 ? n-4 : 0,unsigned_type[vt->wgt],0,vt,vt->off_w+4*tsize(vt->wgt));
+  if (vt->idx) glDrawElements(type+1,count,unsigned_type[vt->idx],gptr(g_iaddr));
+  else glDrawArrays(type+1,0,count);
+}
+
+static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, const VType* vt, int type, int count) {
   unsigned bytes = texture_bytes(&g_tex);
   unsigned alpha_op = R(0xdb)&7;
+  // A set PSP mask bit preserves destination data. OpenGL can mask whole
+  // channels, including the alpha-only pass used during firefights.
+  u32 mask=R(0xe8) | ((R(0xe9)&255)<<24);
+  if (mask) for (unsigned i=0;i<32;i+=8) {
+    unsigned channel=(mask>>i)&255;
+    if (channel && channel!=255) return 0;
+  }
   unsigned blend = (R(0x21)&1) ? R(0xdf) : 0;
   // Only draw directly when GL can reproduce the guest pipeline. Other
   // viewports, framebuffer feedback and unsupported state use the CPU.
-  if (type < 3 || type > 5 || f->fmt!=3 || f->sx1 || f->sy1 || f->sx2!=479 || f->sy2!=271 ||
-      f->fbstride<480 || f->depthstride<480 || !(R(0x50)&1) || !(R(0x1e)&1) ||
-      GP(f->fb)<0x04000000 || GP(f->fb)+272*f->fbstride*4>0x04200000 ||
-      GP(f->depth)<0x04000000 || GP(f->depth)+272*f->depthstride*2>0x04200000 ||
-      (GP(f->depth)<GP(f->fb)+272*f->fbstride*4 && GP(f->fb)<GP(f->depth)+272*f->depthstride*2) ||
+  if (type < 3 || type > 5 || !gpu_target(f) || !(R(0x50)&1) || !(R(0x1e)&1) ||
       !bytes || touches_target(f,g_tex.addr,bytes) ||
       (R(0xc9)!=0x10100 && R(0xc9)!=0x103) ||
       ((g_tex.fmt==4 || g_tex.fmt==5) && R(0xc5)!=0xff03) ||
-      R(0xe8) || R(0xe9) || ((R(0x23)&1) && (R(0xde)&7)!=7) ||
+      ((R(0x23)&1) && (R(0xde)&7)!=7) ||
       ((R(0x22)&1) && ((R(0xdb)>>16)!=255 || alpha_op<6)) ||
       ((R(0x21)&1) && blend!=0x32 &&
        !(blend==0xaa && R(0xe0)==0xffffff && !R(0xe1)) &&
@@ -341,11 +516,8 @@ static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, int type, int count
        !(blend==0x2a0 && R(0xe1)==0xffffff)) ||
       fbits(R(0x42))!=240 || fbits(R(0x43))!=-136 ||
       fbits(R(0x45))-(R(0x4c)&65535)/16.f!=240 || fbits(R(0x46))-(R(0x4d)&65535)/16.f!=136) return 0;
-  if (!gpu.status) gpu.status = init_gpu() ? 1 : -1;
-  if (gpu.status<0 || !pthread_equal(gpu.owner,pthread_self())) return 0;
-  if (!gpu_ensure_scale()) return 0;
-  int surface=gpu_select_surface(f);
-  gpu_begin(f,surface);
+  if (vt && !vertex_stream_valid(vt,count)) return 0;
+  if (!gpu_start(f)) return 0;
   bind_guest_texture(&g_tex, (R(0xc6)&256) ? LINEAR : NEAREST, R(0xc7), bytes);
   glUniform1i(gpu.replace,R(0xc9)==0x103);
   glUniform1i(gpu.alpha_ref,(R(0x22)&1) ? (int)((R(0xdb)>>8)&255) - (alpha_op==7) : -1);
@@ -358,15 +530,23 @@ static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, int type, int count
   // Projected shadows: dst - src * dst = dst * (1 - src).
   if (blend==0x2a0) glBlendFuncSeparate(0,0x0301,1,0);
   else glBlendFuncSeparate(0x0302,blend==0xa2 ? 1 : 0x0303,1,0);
-  glVertexAttribPointer(0,4,FLOAT32,0,sizeof *v,&v->x);
-  glVertexAttribPointer(1,2,FLOAT32,0,sizeof *v,&v->u);
-  glVertexAttribPointer(2,4,FLOAT32,0,sizeof *v,&v->r);
-  glDrawArrays(type+1,0,count);
+  if (mask) glColorMask(!(mask&0xff),!(mask&0xff00),!(mask&0xff0000),!(mask>>24));
+  if (vt) {
+    draw_stream(s,vt,type,count);
+  } else {
+    glUniform1i(gpu.raw,0);
+    glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
+    for (unsigned i=3;i<6;i++) glDisableVertexAttribArray(i);
+    glVertexAttribPointer(0,4,FLOAT32,0,sizeof *v,&v->x);
+    glVertexAttribPointer(1,2,FLOAT32,0,sizeof *v,&v->u);
+    glVertexAttribPointer(2,4,FLOAT32,0,sizeof *v,&v->r);
+    glDrawArrays(type+1,0,count);
+  }
+  if (mask) glColorMask(1,1,1,1);
   return 1;
 }
 
-static u8 highres_compare_color[480*272*4];
-static u16 highres_compare_depth[480*272];
 int ge_copy_highres_frame(u8* rgba,size_t capacity,int* width,int* height) {
   if (gpu.status!=1 || gpu.scale<=1 || !pthread_equal(gpu.owner,pthread_self())) return 0;
   if (gpu.active) gpu_sync();
@@ -381,32 +561,46 @@ int ge_copy_highres_frame(u8* rgba,size_t capacity,int* width,int* height) {
   size_t bytes=(size_t)out_w*out_h*4;
   if (bytes>capacity) return 0;
 
+  u64 started=profiling ? now_us() : 0;
   // Reconcile software-rendered text/effects and direct guest writes with the
   // retained high-resolution surface before presenting it.
   u8 dirty[DIRTY_COUNT]; ge_take_dirty_tiles(f->fb,f->depth,dirty);
-  glBindFramebuffer(READ_FBO,t->stage_fbo);
-  glPixelStorei(PACK_ROW,480);
-  glReadPixels(0,0,480,272,RGBA,UBYTE,highres_compare_color);
-  glReadPixels(0,0,480,272,DEPTH,GL_U16,highres_compare_depth);
-  glPixelStorei(PACK_ROW,0);
-  for (int y=0;y<272;y++) for (int x=0;x<480;x++) {
-    u32 c=f->fb+((u32)y*f->fbstride+(u32)x)*4;
-    u32 z=f->depth+((u32)y*f->depthstride+(u32)x)*2;
-    if (memcmp(highres_compare_color+((y*480+x)*4),gptr(c),4) || highres_compare_depth[y*480+x]!=LD16(z))
-      dirty[(y/DIRTY_TILE)*DIRTY_COLS+x/DIRTY_TILE]=1;
+  int changed=0;
+  for (int y=0;y<272;y++) {
+    const u8* color=gptr(f->fb+y*f->fbstride*4);
+    const u8* depth=gptr(f->depth+y*f->depthstride*2);
+    for (int x=0;x<480;x+=DIRTY_TILE) {
+      u8* tile=&dirty[(y/DIRTY_TILE)*DIRTY_COLS+x/DIRTY_TILE];
+      if (*tile || memcmp(&t->color[y][x],color+x*4,DIRTY_TILE*4) ||
+                   memcmp(&t->depth[y][x],depth+x*2,DIRTY_TILE*2)) {
+        *tile=1;
+        changed=1;
+      }
+    }
   }
-  upload_dirty(t,f,dirty,0);
+  if (changed) {
+    upload_dirty(t,f,dirty,0);
+    snapshot_stage(t);
+  }
   glBindFramebuffer(READ_FBO,t->fbo);
-  glPixelStorei(PACK_ROW,out_w);
-  glReadPixels(0,0,out_w,out_h,RGBA,UBYTE,rgba);
-  glPixelStorei(PACK_ROW,0);
+#ifdef _WIN64
+  extern int plat_copy_gpu_frame(int,int);
+  if (!plat_copy_gpu_frame(out_w,out_h))
+#endif
+  {
+    glPixelStorei(PACK_ROW,out_w);
+    glReadPixels(0,0,out_w,out_h,RGBA,UBYTE,rgba);
+    glPixelStorei(PACK_ROW,0);
+  }
+  if (profiling) perf.present_us+=now_us()-started;
   *width=out_w; *height=out_h;
   return 1;
 }
 #else
+static int gpu_clear_depth(const Surf* f,const Vtx* v,unsigned count) { return 0; }
 static void gpu_sync(void) {}
 static void gpu_access(u32 addr, u32 bytes) {}
-static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, int type, int count) { return 0; }
+static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, const VType* vt, int type, int count) { return 0; }
 int ge_copy_highres_frame(u8* rgba,size_t capacity,int* width,int* height) { return 0; }
 #endif
 void ge_finish_render(void) { gpu_sync(); }

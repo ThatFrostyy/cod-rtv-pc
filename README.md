@@ -10,8 +10,8 @@ Linux binary (for debugging) and a Windows `.exe` that also runs under Wine.
 | Area | State |
 |---|---|
 | Single-player (Altavilla) | Tested through the machine-gun nest checkpoint and Panzer encounter; ~60 fps with the GL path |
-| Level streaming | 40 MiB guest memory pool; the earlier 32 MiB limit ran out during MG42 animation loading |
-| Graphics | Software rasteriser + optional OpenGL (EGL/WGL) accelerator; `RTV_SOFTWARE=1` forces software |
+| Level streaming | 256 MiB guest memory pool; the earlier 32 MiB limit ran out during MG42 animation loading |
+| Graphics | OpenGL 3.3 compatibility renderer (EGL/WGL) with software fallback. Set `RTV_SOFTWARE=1` to force software. |
 | Sound effects | SAS ADPCM mixer, ALSA (Linux) / waveOut (Windows) |
 | Music | ATRAC3+ streaming through FFmpeg |
 | Cutscenes | PSMF demux, 480×272 H.264 video and ATRAC3+ audio |
@@ -171,6 +171,57 @@ sh tools/run_altavilla.sh
 ```
 Useful env vars: `RTV_FPS=1`, `RTV_SOFTWARE=1`, `RTV_NOAUDIO=1`, `RTV_DUMP_FRAMES=<dir>` + `RTV_DUMP_EVERY=<n>`,
 `RTV_PRESS="<present>:<hexmask>:<frames>,..."` (scripted pad), `RTV_MOUSE="<present>:<dx>:<dy>:<frames>"`.
+
+Set `RTV_MEMSTATS=1` to record guest heap usage, peak usage, live block count,
+free bytes and the largest free block every 300 frames in `rtv.log`. This also
+logs allocations and releases of at least 1 MiB. The game reserves a large
+pool at startup and manages individual assets inside it. The counters see
+the pool as one allocation. They exclude host and GPU memory. Allocation
+failures in the guest heap are logged even when statistics are disabled.
+
+## Regression checks
+
+The GPU handles supported vertex transforms, skeletal animation, lighting,
+triangle draws and full depth clears. Windows shares scaled textures with the
+display thread when WGL sharing is available. Native framebuffer data is still
+copied back for game reads. Unsupported operations use CPU paths.
+
+Set `RTV_GE_PROFILE=1` for host timings and draw counts every 60 frames.
+Use `RTV_CPU_VERTEX=1` to compare CPU vertex processing or `RTV_GL_READBACK=1`
+to disable Windows texture sharing. To capture the Windows OpenGL output,
+set `RTV_DUMP_DISPLAY` to an existing directory. Capture adds overhead.
+
+Run the Linux EGL checks for vertex processing, channel masks and depth clears
+at each scale with
+
+```bash
+gcc -O2 -Iruntime tools/ge_selftest.c runtime/mem.c runtime/platform_null.c runtime/input_script.c -pthread -ldl -lm -o /tmp/rtv-ge-test
+RTV_NOAUDIO=1 /tmp/rtv-ge-test
+```
+
+Run `python3 tools/run_glider.py 4` from Linux with Wine to test Glider Crash at
+1920×1088. Use `2` for 960×544 or omit the argument for native headless testing.
+The script mutes the game, enables heap statistics, uses a temporary save directory and changes two temporary resources
+to start Elmira and reload checkpoint 2. It prints the output folder and stops
+after two minutes. Check frames 30–40 for the ally opening the door, the move
+outside and combat. The frame counter alone only confirms that rendering continued.
+The captures show the native framebuffer. Check `rtv.log` for the internal scale.
+
+To check heap reuse, font cleanup and thread deletion on Linux, run
+
+```bash
+gcc -O2 -Iruntime -ffunction-sections -fdata-sections -Wl,--gc-sections tools/memory_selftest.c runtime/mem.c runtime/sched.c -lm -pthread -o /tmp/rtv-memory-test
+/tmp/rtv-memory-test
+```
+
+The test deliberately requests an oversized allocation and checks that it fails.
+
+To check audio output at guest memory boundaries, run
+
+```bash
+gcc -O2 -Iruntime tools/audio_selftest.c runtime/mem.c -pthread -o /tmp/rtv-audio-test
+/tmp/rtv-audio-test
+```
 
 ## Layout
 `runtime/` PSP runtime (HLE, GE/GPU emulation, audio, input, MIPS/VFPU interpreter) - `tools/` scripts and the Ghidra

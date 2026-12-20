@@ -144,24 +144,74 @@ static void entry_style(u32 dst, int i) {
   strcpy((char*)gptr(dst + 0x20), k_names[nm]); strcpy((char*)gptr(dst + 0x60), nm ? "jpn0.pgf" : "ltn0.pgf");
 }
 #define MAXFONTS 4096
-static struct { int used; float size; } g_fonts[MAXFONTS];
+static struct { u32 handle, lib; float size; } g_fonts[MAXFONTS];
+static u32 font_index(u32 h) {
+  if ((h & 3) || !guest_mapped(h,4)) return 0;
+  u32 i=LD32(h);
+  return i && i<=MAXFONTS && g_fonts[i-1].handle==h ? i : 0;
+}
+static void close_font(unsigned slot) {
+  guest_free(g_fonts[slot].handle);
+  g_fonts[slot].handle=0;
+}
 static void font_selftest(void) {   // RTV_FONTTEST=<char>: print a rasterized glyph as ASCII
   const char* e = getenv("RTV_FONTTEST"); if (!e) return; Glyph g; render_glyph((u32)e[0], 24.f, &g);
   rtv_log("glyph '%c' %dx%d left=%d top=%d adv=%.1f\n", e[0], g.w, g.h, g.left, g.top, g.adv);
   for (int y = 0; y < g.h; y++) { char ln[600]; for (int x = 0; x < g.w; x++) ln[x] = " .:-=+*#%@"[g.cov[y * g.w + x] * 9 / 255]; ln[g.w] = 0; rtv_log("%s\n", ln); }
 }
-H(sceFontNewLib) { font_selftest(); u32 h = guest_alloc(0x40, 16, 0, "fontlib"); if (A1) ST32(A1, 0); RET(h); }
-H(sceFontDoneLib) { RET(0); }
+typedef struct FontLib { u32 handle; struct FontLib* next; } FontLib;
+static FontLib* libraries;
+
+H(sceFontNewLib) {
+  font_selftest();
+  FontLib* lib=malloc(sizeof *lib);
+  u32 h=lib ? guest_alloc(0x40,16,0,"fontlib") : 0;
+  if (h) {
+    lib->handle=h;
+    lib->next=libraries;
+    libraries=lib;
+  } else free(lib);
+  if (A1) ST32(A1,h ? 0 : 0x80460001u);
+  RET(h);
+}
+H(sceFontDoneLib) {
+  FontLib** link=&libraries;
+  while (*link && (*link)->handle!=A0) link=&(*link)->next;
+  if (!*link) { RET(0x80460002u); return; }
+  FontLib* lib=*link;
+  *link=lib->next;
+  for (int i=0; i<MAXFONTS; i++)
+    if (g_fonts[i].handle && g_fonts[i].lib==A0) close_font(i);
+  guest_free(lib->handle);
+  free(lib);
+  RET(0);
+}
 H(sceFontGetNumFontList) { if (A1) ST32(A1, 0); RET(NENTRIES); }
 H(sceFontGetFontList) { u32 n = A2 < NENTRIES ? A2 : NENTRIES; for (u32 i = 0; i < n; i++) entry_style(A1 + i * 0xa8, (int)i); RET(0); }
 H(sceFontOpen) {   // (lib, index, mode, int* error)
   if (A3) ST32(A3, 0); if (A1 >= NENTRIES) { if (A3) ST32(A3, 0x80460002u); RET(0); return; }
-  for (int i = 0; i < MAXFONTS; i++) if (!g_fonts[i].used) { g_fonts[i].used = 1; g_fonts[i].size = entry_size((int)A1);
-    u32 h = guest_alloc(0x10, 16, 0, "font"); ST32(h, (u32)i + 1); rtv_log("sceFontOpen index=%u size=%.1f\n", A1, g_fonts[i].size); RET(h); return; }
-  if (A3) ST32(A3, 0x80460001u); RET(0);
+  for (int i=0; i<MAXFONTS; i++) if (!g_fonts[i].handle) {
+    u32 h=guest_alloc(0x10,16,0,"font");
+    if (!h) break;
+    g_fonts[i].handle=h;
+    g_fonts[i].lib=A0;
+    g_fonts[i].size=entry_size((int)A1);
+    ST32(h,(u32)i+1);
+    RET(h);
+    return;
+  }
+  if (A3) ST32(A3, 0x80460001u);
+  RET(0);
 }
-H(sceFontClose) { u32 i = A0 ? LD32(A0) : 0; if (i && i <= MAXFONTS) g_fonts[i - 1].used = 0; RET(0); }
-static float font_em(u32 h) { u32 i = h ? LD32(h) : 0; if (!i || i > MAXFONTS || !g_fonts[i - 1].used) return 0; return g_fonts[i - 1].size * 128.f / 72.f; }
+H(sceFontClose) {
+  u32 i=font_index(A0);
+  if (i) close_font(i-1);
+  RET(0);
+}
+static float font_em(u32 h) {
+  u32 i=font_index(h);
+  return i ? g_fonts[i-1].size * 128.f / 72.f : 0;
+}
 H(sceFontGetFontInfo) {   // (font, SceFontInfo*)
   float em = font_em(A0); if (em == 0) { RET(0x80460002u); return; }
   float sc = em / upm; ttf_load(); u8* p = gptr(A1); memset(p, 0, 0x108);
