@@ -13,8 +13,11 @@ unsigned plat_buttons(u8* lx, u8* ly) {
   unsigned keys = rtv_script_buttons();
   *lx = (keys & 0x20000) ? 1 : 128;
   *ly = (keys & 0x10000) ? 1 : 128;
-  return keys & 0xffff;
+  return keys & ~0x30000u;
 }
 void rtv_script_mouse(int* dx, int* dy);
 void plat_look(int* dx, int* dy) { *dx = *dy = 0; rtv_script_mouse(dx, dy); }
+void plat_menu(int open) { (void)open; }
+int rtv_script_pointer(float* x, float* y);
+int plat_pointer(float* x, float* y) { *x = *y = 0; return rtv_script_pointer(x, y); }
 #endif

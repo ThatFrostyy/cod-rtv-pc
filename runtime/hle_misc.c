@@ -7,7 +7,7 @@
 H(sceCtrlSetSamplingCycle) { RET(0); } H(sceCtrlSetSamplingMode) { RET(0); }
 H(sceCtrlReadBufferPositive) {
   u32 n = A1 ? A1 : 1; u8* p = gptr(A0);
-  u8 lx, ly; u32 btn = plat_buttons(&lx, &ly);
+  u8 lx, ly; u32 btn = input_buttons(plat_buttons(&lx, &ly));
   for (u32 i = 0; i < n; i++) { memset(p + i * 16, 0, 16); *(u32*)(p + i * 16) = (u32)now_us(); *(u32*)(p + i * 16 + 4) = btn; p[i * 16 + 8] = lx; p[i * 16 + 9] = ly; }
   RET(n);
 }

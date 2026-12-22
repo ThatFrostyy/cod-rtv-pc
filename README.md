@@ -7,9 +7,7 @@ You need your own copy of the game, USA version (ULUS10218). There are no game f
 
 ## What works
 
-All 14 missions load and run, with sound, music, cutscenes and saves. Every checkpoint has been run with a test script,
-but nobody has played the whole campaign through yet, so expect some bugs. Multiplayer is experimental: two players
-over LAN, and so far only tested on a single PC.
+All 14 missions load and run, with sound, music, cutscenes and saves. Every checkpoint has been run with a test script, so expect some bugs. Multiplayer is experimental: two players over LAN, and so far only tested on a single PC.
 
 ## Building
 
@@ -39,12 +37,13 @@ Please don't upload your build anywhere. The exe has the game's code in it, even
 | Look | Mouse |
 | Fire / aim | Left / right mouse button |
 | Reload | R |
-| Use, pick up or switch weapon | E, 1, 2, 3 or mouse wheel |
+| Use or pick up | E |
+| Switch weapon | 1, 2, 3 or mouse wheel |
 | Grenade | G |
 | Change stance | C or Ctrl |
 | Objectives | Tab |
 | Pause | Esc |
-| Menus | Arrows, Enter, Backspace |
+| Menus | Mouse (right click to go back), or arrows, Enter, Backspace |
 
 Click the game to grab the mouse and press F1 to let go of it. F3 opens the settings for window size, fullscreen,
 render resolution and hotkeys. Mouse speed, inverted aim and aim assist are in the game's own options menu.

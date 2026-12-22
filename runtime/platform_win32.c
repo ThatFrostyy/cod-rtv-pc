@@ -29,13 +29,21 @@ static Frame frames[3];
 static Frame *front=&frames[0], *pending=&frames[1], *back=&frames[2];
 static int have_pending;
 u8* plat_frame_buffer(void) { back->shared=0; return back->pixels; }
-static volatile LONG g_cap, capture_click, g_wheel; static POINT g_center;   // capture: cursor is polled and re-centred in plat_look
+static volatile LONG g_cap, capture_click, capture_aim, g_wheel; static POINT g_center;   // capture: cursor is polled and re-centred in plat_look
 static void cap_enter(HWND h) {
   RECT cr; GetClientRect(h, &cr); POINT c = { cr.right / 2, cr.bottom / 2 }; ClientToScreen(h, &c); g_center = c;
   MapWindowPoints(h, NULL, (POINT*)&cr, 2); ClipCursor(&cr);
   SetCursorPos(c.x,c.y); InterlockedExchange(&g_cap,1); }
 static void cap_leave(void) {
   InterlockedExchange(&g_cap,0); ClipCursor(NULL);
+}
+// Menus free the cursor and the game takes it back afterwards, unless the player released it.
+enum { WM_MENU=WM_APP };
+static volatile LONG menu_open, pointer_events, pointer_pos, pointer_down; static int mouse_wanted;
+static void mouse_release(void) { mouse_wanted=0; cap_leave(); }
+static void pointer_event(LPARAM pos,LONG event) {
+  if (InterlockedExchange(&pointer_pos,(LONG)pos)==(LONG)pos && event==POINTER_MOVED) return;   // Windows repeats moves
+  InterlockedOr(&pointer_events,event);
 }
 
 enum { MODE_WINDOW_960, MODE_WINDOW_1280, MODE_FULL_HD, MODE_FULLSCREEN };
@@ -102,7 +110,7 @@ static void apply_display_mode(int mode) {
   if (mode<MODE_WINDOW_960 || mode>MODE_FULLSCREEN) return;
   display_mode=mode;
   HWND h=g_hwnd; if (!h) return;
-  cap_leave();
+  mouse_release();
   if (mode>=MODE_FULL_HD) {
     SetWindowLongPtrW(h,GWL_STYLE,WS_POPUP|WS_VISIBLE);
     MONITORINFO mi={sizeof mi};
@@ -439,12 +447,22 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
       return 0;
     }
     case WM_ERASEBKGND: return 1;
-    case WM_LBUTTONDOWN: if (!g_cap) { InterlockedExchange(&capture_click,1); cap_enter(h); return 0; } break;
-    case WM_LBUTTONUP: InterlockedExchange(&capture_click,0); break;
-    case WM_MOUSEWHEEL: InterlockedExchange(&g_wheel,6); return 0;   // wheel cycles weapons (D-pad pulse in plat_buttons)
+    case WM_MENU:
+      if (w) cap_leave();
+      else if (mouse_wanted && GetForegroundWindow()==h) { InterlockedExchange(&capture_click,pointer_down); InterlockedExchange(&capture_aim,GetKeyState(VK_RBUTTON)<0); cap_enter(h); }
+      return 0;
+    case WM_MOUSEMOVE: if (menu_open) pointer_event(l,POINTER_MOVED); break;
+    case WM_RBUTTONDOWN: if (menu_open) { pointer_event(l,POINTER_BACK); return 0; } break;
+    case WM_RBUTTONUP: InterlockedExchange(&capture_aim,0); break;
+    case WM_LBUTTONDOWN:
+      mouse_wanted=1; InterlockedExchange(&pointer_down,1);
+      if (menu_open) { pointer_event(l,POINTER_CLICK); return 0; }
+      if (!g_cap) { InterlockedExchange(&capture_click,1); cap_enter(h); return 0; } break;
+    case WM_LBUTTONUP: InterlockedExchange(&capture_click,0); InterlockedExchange(&pointer_down,0); break;
+    case WM_MOUSEWHEEL: InterlockedExchange(&g_wheel,GET_WHEEL_DELTA_WPARAM(w)>0 ? 6 : -6); return 0;   // weapons or menu items (pulse in plat_buttons)
     case WM_KEYDOWN:
       if (w==VK_F3 && !(l & (1L<<30))) {
-        cap_leave(); show_settings(); return 0;
+        mouse_release(); show_settings(); return 0;
       }
       if (w==(WPARAM)filter_key && !(l & (1L<<30))) {
         smooth=!smooth;
@@ -452,8 +470,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
         InvalidateRect(h,NULL,FALSE);
         return 0;
       }
-      if (w==(WPARAM)release_key) { cap_leave(); return 0; } break;
-    case WM_KILLFOCUS: case WM_ACTIVATEAPP: if (m == WM_KILLFOCUS || !w) cap_leave(); break;
+      if (w==(WPARAM)release_key) { mouse_release(); return 0; } break;
+    case WM_KILLFOCUS: case WM_ACTIVATEAPP: if (m == WM_KILLFOCUS || !w) { mouse_release(); InterlockedExchange(&pointer_down,0); InterlockedExchange(&capture_aim,0); } break;
     case WM_SIZE: case WM_MOVE: if (g_cap) cap_enter(h); break;
     case WM_SETCURSOR: if (g_cap && LOWORD(l) == HTCLIENT) { SetCursor(NULL); return TRUE; } break;
     case WM_CLOSE: case WM_DESTROY: ExitProcess(0); return 0;
@@ -498,18 +516,19 @@ static int g_pad_rx, g_pad_ry;   // right stick, -32768..32767, refreshed by pla
 unsigned plat_buttons(u8* lx, u8* ly) {
   unsigned m = rtv_script_buttons();
   int sx=(m & 0x20000) ? 1 : 128, sy=(m & 0x10000) ? 1 : 128; // scripted left and forward
-  m &= 0xffff;
+  m &= ~0x30000u;
   int focus = !g_hwnd || GetForegroundWindow() == g_hwnd;
   if (focus) {
     static const struct { int vk; unsigned bit; } kmap[] = {
       { VK_UP, 0x10 }, { VK_RIGHT, 0x20 }, { VK_DOWN, 0x40 }, { VK_LEFT, 0x80 },
-      { 'G', 0x10 }, { 'E', 0x20 }, { '1', 0x20 }, { '2', 0x20 }, { '3', 0x20 }, { 'C', 0x40 }, { VK_CONTROL, 0x40 }, { 'R', 0x80 },
+      { 'G', 0x10 }, { 'E', PAD_USE }, { '1', PAD_SWITCH }, { '2', PAD_SWITCH }, { '3', PAD_SWITCH }, { 'C', 0x40 }, { VK_CONTROL, 0x40 }, { 'R', 0x80 },
       { VK_TAB, 0x1 }, { VK_ESCAPE, 0x8 }, { VK_RETURN, 0x4000 }, { VK_BACK, 0x2000 } };
     for (unsigned i = 0; i < sizeof kmap / sizeof *kmap; i++) if (key(kmap[i].vk)) m |= kmap[i].bit;
-    if (g_cap) { if (!capture_click && key(VK_LBUTTON)) m |= 0x200; if (key(VK_RBUTTON)) m |= 0x100; }
+    if (menu_open && key('T')) m |= 0x1000;   // mission stats, shown as [T] by pc_menu.c
+    if (g_cap) { if (!capture_click && key(VK_LBUTTON)) m |= 0x200; if (!capture_aim && key(VK_RBUTTON)) m |= 0x100; }
     if (key('A')) sx -= 127; if (key('D')) sx += 127;
     if (key('W')) sy -= 127; if (key('S')) sy += 127;
-    { LONG w = g_wheel; if (w > 0) { if (w > 3) m |= 0x20; InterlockedDecrement(&g_wheel); } }
+    { LONG w = g_wheel; if (abs(w) > 3) m |= !menu_open ? PAD_SWITCH : w > 0 ? 0x10 : 0x40; if (w) InterlockedExchangeAdd(&g_wheel, w > 0 ? -1 : 1); }
   }
   g_pad_rx = g_pad_ry = 0;
   if (!xi_init) { xi_init = 1; HMODULE x = LoadLibraryA("xinput1_4.dll"); if (!x) x = LoadLibraryA("xinput9_1_0.dll"); if (x) p_XInputGetState = (void*)GetProcAddress(x, "XInputGetState"); }
@@ -526,19 +545,42 @@ unsigned plat_buttons(u8* lx, u8* ly) {
     int ax = st.pad.lx / 256 + 128, ay = 127 - st.pad.ly / 256; if (abs(st.pad.lx) > 7000) sx = ax; if (abs(st.pad.ly) > 7000) sy = ay;
     if (abs(st.pad.rx) > 7000) g_pad_rx = st.pad.rx; if (abs(st.pad.ry) > 7000) g_pad_ry = st.pad.ry;
   }
-  if (m & 0x100) { sx=128+(sx-128)*45/100; sy=128+(sy-128)*45/100; }
   *lx = (u8)(sx < 0 ? 0 : sx > 255 ? 255 : sx); *ly = (u8)(sy < 0 ? 0 : sy > 255 ? 255 : sy); return m;
 }
 // Look input accumulated since the previous call, in mouse counts (right stick adds a rate-based amount per call).
 void plat_look(int* dx, int* dy) {
   int x = 0, y = 0; rtv_script_mouse(&x, &y);
-  if (g_cap && GetForegroundWindow() == g_hwnd) { POINT p; if (GetCursorPos(&p)) { x += p.x - g_center.x; y += p.y - g_center.y; SetCursorPos(g_center.x, g_center.y); } }
   static u64 last;
   u64 now = now_us();
+  if (g_cap && GetForegroundWindow() == g_hwnd) {
+    POINT p;
+    if (GetCursorPos(&p)) {
+      // Movement from before a pause in polling (loading, title cards) would turn the player on the first frame.
+      if (now-last < 250000) { x += p.x - g_center.x; y += p.y - g_center.y; }
+      SetCursorPos(g_center.x, g_center.y);
+    }
+  }
   float frames = last ? fminf(4.f,(now-last)*0.000060f) : 1.f;
   last = now;
   x += (int)lrintf(g_pad_rx * frames / 2048.f);
   y -= (int)lrintf(g_pad_ry * frames / 2048.f);
   *dx = x; *dy = y;
+}
+void plat_menu(int open) {
+  if (InterlockedExchange(&menu_open,open)==open) return;
+  InterlockedExchange(&pointer_events,0);   // a late click must not reach the next menu
+  if (g_hwnd) PostMessageA(g_hwnd,WM_MENU,(WPARAM)open,0);
+}
+int rtv_script_pointer(float* x, float* y);
+int plat_pointer(float* px, float* py) {
+  *px=*py=0;
+  int events=rtv_script_pointer(px,py);
+  RECT client;
+  if (events || !menu_open || !g_hwnd || !GetClientRect(g_hwnd,&client) || client.right<1 || client.bottom<1) return events;
+  events=(int)InterlockedExchange(&pointer_events,0) | (pointer_down ? POINTER_DOWN : 0);
+  LONG pos=pointer_pos;
+  int x,y,w,h; fit_image(client.right,client.bottom,480,272,&x,&y,&w,&h);
+  *px=((short)LOWORD(pos)-x)*2.f/w-1; *py=1-((short)HIWORD(pos)-y)*2.f/h;
+  return events;
 }
 #endif

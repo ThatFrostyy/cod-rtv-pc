@@ -22,6 +22,14 @@ u8* plat_frame_buffer(void);
 void plat_present(int w,int h);
 unsigned plat_buttons(u8* lx, u8* ly);                      // current PSP button mask + analog stick
 void plat_look(int* dx, int* dy);                                 // mouse / right-stick look counts accumulated since the previous call
+// Host keys for actions that share a D-pad direction on the PSP. Reported above the 16-bit button mask.
+enum { PAD_USE=0x40000, PAD_SWITCH=0x80000 };
+u32 input_buttons(u32 host);                                      // host button mask to the PSP's
+void input_menu(int open);                                        // called every frame with whether a menu has the input
+void input_pulse(u32 buttons);                                    // press PSP buttons briefly
+void plat_menu(int open);                                         // frees the mouse while a menu is open
+enum { POINTER_MOVED=1, POINTER_CLICK=2, POINTER_BACK=4, POINTER_DOWN=8 };
+int plat_pointer(float* x, float* y);                             // menu pointer, -1..1 with y up, and events since the previous call
 void ge_present_frame(void);                                // called at vblank: converts displayed framebuffer and presents
 extern unsigned g_present_count;                           // frames presented so far
 void ge_begin_list(void);

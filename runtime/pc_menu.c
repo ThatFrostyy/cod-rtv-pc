@@ -29,8 +29,8 @@ static const char helpers[] =
   " box:createWidget('texture',{texture='',enabled=false,hAlign=g_LEFT,vAlign=g_CENTER,"
   "size=makeVector(toX(144),toY(1)),offset=makeVector(0,-toY(4)),color=g_lineColor})\nend\n"
   "local keys={interact='E',grenade='G',reload='R',movement='WASD',ironsights='RMB',"
-  "firemelee='LMB',switchweapon='E',stanceup='C',stancedown='C',pause='Esc',objectives='Tab',"
-  "previousweapon='E',nextweapon='E',changestance='C',strafeleft='A',straferight='D'}\n"
+  "firemelee='LMB',switchweapon='1-3',stanceup='C',stancedown='C',pause='Esc',objectives='Tab',"
+  "previousweapon='1-3',nextweapon='1-3',changestance='C',strafeleft='A',straferight='D'}\n"
   "function iconText(s)\n"
   " for k,v in pairs(keys) do s=string.gsub(s,'<'..k..'>','['..v..']') end\n"
   " return s\nend\n";

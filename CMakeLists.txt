@@ -22,7 +22,8 @@ else()
   set(GEN_FLAGS "-O1 -w")
 endif()
 set_source_files_properties(${GEN_SRC} PROPERTIES COMPILE_FLAGS "${GEN_FLAGS}")
-target_link_options(rtv PRIVATE -Wl,--wrap=f_08835b04 -Wl,--wrap=f_0883296c -Wl,--wrap=f_08836d44 -Wl,--wrap=f_0898d764)   # runtime/input_hook.c post-hooks the gameplay pad decoder
+target_link_options(rtv PRIVATE -Wl,--wrap=f_08835b04 -Wl,--wrap=f_0883296c -Wl,--wrap=f_08836d44 -Wl,--wrap=f_0898d764
+  -Wl,--wrap=f_0893d6d8 -Wl,--wrap=f_08827574 -Wl,--wrap=f_088368e0 -Wl,--wrap=f_08836a00)   # game functions hooked by runtime/*.c
 find_package(Threads REQUIRED)
 if(WIN32)
   enable_language(RC)
