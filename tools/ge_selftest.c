@@ -1,5 +1,6 @@
 // Linux EGL regression checks. Compare direct vertex fetch with decode_vertex
 // using the same GL rasterizer, texture, and guest vertex layouts.
+// gcc -O2 -Iruntime tools/ge_selftest.c runtime/mem.c runtime/platform_null.c runtime/input_script.c -pthread -ldl -lm -o /tmp/rtv-ge-test
 #include <assert.h>
 #include "ge_soft.c"
 

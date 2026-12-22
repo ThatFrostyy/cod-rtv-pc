@@ -1,12 +1,17 @@
+# Contain the game's code or data. Never publish these.
+/gen/
+/data/*.bin
+/extracted/
+dist/
 *.iso
+*.cso
+*.res
+
 STATUS*.txt
 .deps/
 savedata/
 savedata-*/
-dist/
-
 /build/
 /build-*/
-/extracted/
 __pycache__/
 *.pyc

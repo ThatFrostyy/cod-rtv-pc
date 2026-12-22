@@ -1,5 +1,5 @@
 // VFPU interpreter. Encodings verified against the Allegrex SLEIGH spec (see tools/vfpu_selftest.c),
-// semantics follow the PSP VFPU as documented by PPSSPP's interpreter.
+// behaviour checked against PPSSPP's interpreter.
 //
 // Register file: c->v[] holds floats at flat index  mtx*16 + col*4 + row.
 // A 7-bit VFPU register number n decodes to  mtx=(n>>2)&7, col=n&3, row=(n>>5)&3.
@@ -28,37 +28,26 @@ VAcc g_vacc[32]; int g_nvacc;
 #define VLOG(k, nn, rg, arr, cnt) ((void)0)
 #endif
 // ---- register decoding -------------------------------------------------------------------------
+// A register name with n > 1 elements selects a run of n cells in one 4x4 matrix. Bits 2-4 pick the matrix and
+// bits 0-1 the line. Bit 5 says whether lines are columns (0) or rows (1). Bit 6 moves the run's first cell from 0
+// to the last place where it still fits, 4 - n. Lines and cells wrap around at 4.
+static inline int cell(int reg, int line, int pos) {
+  int matrix = (reg & 0x1c) << 2;
+  line &= 3; pos &= 3;
+  return matrix + (reg & 0x20 ? pos * 4 + line : line * 4 + pos);
+}
+static inline int first_cell(int n, int reg) { return reg & 0x40 ? 4 - n : 0; }
+
 // out[i] = flat index of element i. n = 1..4.
 static void vregs(int n, int reg, int out[4]) {
-  int mtx = (reg >> 2) & 7, col = reg & 3, row = 0, transpose = (reg >> 5) & 1;
-  switch (n) {
-    case 1: transpose = 0; row = (reg >> 5) & 3; break;
-    case 2: row = (reg >> 5) & 2; break;
-    case 3: row = (reg >> 6) & 1; break;
-    default: row = 0; break;   // quad: "C002"-style encodings behave like C000 on hardware
-  }
-  for (int i = 0; i < n; i++) {
-    int idx = mtx * 4;
-    if (transpose) idx += ((row + i) & 3) + col * 32;
-    else           idx += col + ((row + i) & 3) * 32;
-    out[i] = flat(idx);
-  }
+  if (n == 1) out[0] = flat(reg);
+  else for (int i = 0, first = first_cell(n, reg); i < n; i++) out[i] = cell(reg, reg, first + i);
   VLOG(0, n, reg, out, n);
 }
 // out[j*4+i]: element at column j, row i of the (possibly transposed) matrix. n = 2..4.
 static void mregs(int n, int reg, int out[16]) {
-  int mtx = (reg >> 2) & 7, col = reg & 3, row = 0, transpose = (reg >> 5) & 1;
-  switch (n) {
-    case 2: row = (reg >> 5) & 2; break;
-    case 3: row = (reg >> 6) & 1; break;
-    default: row = 0; break;
-  }
-  for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) {
-    int idx = mtx * 4;
-    if (transpose) idx += ((row + i) & 3) + ((col + j) & 3) * 32;
-    else           idx += ((col + j) & 3) + ((row + i) & 3) * 32;
-    out[j * 4 + i] = flat(idx);
-  }
+  for (int j = 0, first = first_cell(n, reg); j < n; j++)
+    for (int i = 0; i < n; i++) out[j * 4 + i] = cell(reg, reg + j, first + i);
   VLOG(1, n, reg, out, 16);
 }
 

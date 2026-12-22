@@ -1,11 +1,18 @@
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.listing.*;
 import java.io.*;
+import java.nio.file.*;
 import java.util.*;
+import java.util.regex.*;
+// Writes Ghidra's disassembly of every distinct VFPU word in the lifted code, for tools/run_vfpu_selftest.sh.
+// args: <dir with lifted_*.c> <out.txt>
 public class VDump extends GhidraScript {
   public void run() throws Exception {
     Set<Long> want = new HashSet<>();
-    for (String l : new String(java.nio.file.Files.readAllBytes(new File(getScriptArgs()[0]).toPath())).split("\n")) if (!l.isBlank()) want.add(Long.parseLong(l.trim(),16));
+    Pattern word = Pattern.compile("vfpu_exec\\(c, 0x([0-9a-f]+)u\\)");
+    try (DirectoryStream<Path> files = Files.newDirectoryStream(Paths.get(getScriptArgs()[0]), "lifted_*.c")) {
+      for (Path p : files) for (Matcher m = word.matcher(Files.readString(p)); m.find();) want.add(Long.parseLong(m.group(1),16));
+    }
     Map<Long,String> out = new TreeMap<>();
     InstructionIterator it = currentProgram.getListing().getInstructions(true);
     while (it.hasNext()) { Instruction i = it.next();

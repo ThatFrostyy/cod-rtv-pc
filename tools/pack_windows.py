@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Pack a private portable Windows build from the local game dump."""
+"""Pack a portable Windows build for your own use.
+
+The package holds your whole game, and rtv.exe itself holds the recompiled game code and its icon. Never publish
+or share either of them, for example as a GitHub release."""
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +12,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parents[1]
 USR = ROOT.parent / "extracted/PSP_GAME/USRDIR"
 DIST = ROOT / "dist"
-OUTPUT = DIST / "RTV-Windows-x64.zip"
+OUTPUT = DIST / "RTV-Windows-x64-PRIVATE.zip"
 
 
 def main():
@@ -50,7 +53,7 @@ def main():
             z.extractall(DIST)
         os.replace(archive, OUTPUT)
     print(f"Verified {OUTPUT} ({OUTPUT.stat().st_size / 2**20:.1f} MiB, {len(files)} files)")
-    print("Includes your game data. Keep this archive private.")
+    print("Contains your copy of the game, including rtv.exe itself. Do not publish or share it.")
 
 
 if __name__ == "__main__":

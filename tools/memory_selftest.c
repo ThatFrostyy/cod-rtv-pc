@@ -1,4 +1,4 @@
-// Build with the command under Regression checks in README.md.
+// gcc -O2 -Iruntime -ffunction-sections -fdata-sections -Wl,--gc-sections tools/memory_selftest.c runtime/mem.c runtime/sched.c -lm -pthread -o /tmp/rtv-memory-test
 #include <assert.h>
 #include "hle_font.c"
 
