@@ -62,6 +62,7 @@ static void ge_exec_inner(GeList* l, GeState* s);
 static void ge_exec_list(GeList* l) {   // registers are global GE state; pc/call stack/signal flags are per list
   GeState* g = &g_ge; GeState* ls = &l->st;
   g->pc = ls->pc; g->call_sp = ls->call_sp; memcpy(g->call_stack, ls->call_stack, sizeof g->call_stack); g->has_sig = ls->has_sig; g->has_fin = ls->has_fin;
+  ge_begin_list();
   ge_exec_inner(l, g);
   ge_finish_render();
   ls->pc = g->pc; ls->call_sp = g->call_sp; memcpy(ls->call_stack, g->call_stack, sizeof g->call_stack); ls->has_sig = g->has_sig; ls->has_fin = g->has_fin;

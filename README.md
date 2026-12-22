@@ -9,9 +9,10 @@ Linux binary (for debugging) and a Windows `.exe` that also runs under Wine.
 ## Status
 | Area | State |
 |---|---|
-| Single-player (Altavilla) | Tested through the machine-gun nest checkpoint and Panzer encounter; ~60 fps with the GL path |
+| Single-player | All 14 missions start, and all 91 scripted checkpoints load and play for about 20 seconds in automated runs at ~60 fps. No mission has been played from start to finish by hand |
+| Script errors | Handled as on the PSP: the failing script task stops and the message goes to `rtv.log` |
 | Level streaming | 256 MiB guest memory pool; the earlier 32 MiB limit ran out during MG42 animation loading |
-| Graphics | OpenGL 3.3 compatibility renderer (EGL/WGL) with software fallback. Set `RTV_SOFTWARE=1` to force software. |
+| Graphics | OpenGL 3.3 compatibility renderer (EGL/WGL) with software fallback. Fog, mipmaps, stencil and destination alpha are supported; the software path has no mipmaps. Set `RTV_SOFTWARE=1` to force software. |
 | Sound effects | SAS ADPCM mixer, ALSA (Linux) / waveOut (Windows) |
 | Music | ATRAC3+ streaming through FFmpeg |
 | Cutscenes | PSMF demux, 480×272 H.264 video and ATRAC3+ audio |
@@ -62,8 +63,8 @@ optional extra mouse sensitivity multiplier (default 1).
 ## Crash logs
 
 The game writes **`rtv.log`** beside `rtv.exe` (or the Linux executable). It records startup details,
-renderer and internal resolution, runtime errors, and crash information when the process catches a fatal
-error. At the next launch, the prior log is kept as **`rtv.previous.log`**. If the game closes unexpectedly,
+renderer and internal resolution, runtime and game script errors, and crash information (including the guest
+registers) when the process catches a fatal error. At the next launch, the prior log is kept as **`rtv.previous.log`**. If the game closes unexpectedly,
 send both files from the game folder with a short note about what you were doing. The folder needs to be
 writable for the logs to be created.
 
@@ -191,13 +192,26 @@ Use `RTV_CPU_VERTEX=1` to compare CPU vertex processing or `RTV_GL_READBACK=1`
 to disable Windows texture sharing. To capture the Windows OpenGL output,
 set `RTV_DUMP_DISPLAY` to an existing directory. Capture adds overhead.
 
-Run the Linux EGL checks for vertex processing, channel masks and depth clears
+Run the Linux EGL checks for vertex processing, fog, mipmaps, stencil, channel masks and depth clears
 at each scale with
 
 ```bash
 gcc -O2 -Iruntime tools/ge_selftest.c runtime/mem.c runtime/platform_null.c runtime/input_script.c -pthread -ldl -lm -o /tmp/rtv-ge-test
 RTV_NOAUDIO=1 /tmp/rtv-ge-test
 ```
+
+To smoke-test the campaign with the Linux build, run
+
+```bash
+python3 tools/sweep_missions.py                     # the opening of every mission
+python3 tools/sweep_missions.py 16_scheldt_a:3      # one mission from checkpoint 3
+python3 tools/sweep_missions.py -c -j 8             # every checkpoint of every mission
+```
+
+Each run uses its own temporary copy of the binary, saves and patched menu or level script. The tool lists early exits,
+suspicious log lines and the slowest seconds, and writes a `sheet.png` contact sheet per run if ImageMagick is installed. Look at the
+sheets too, since a stuck screen keeps presenting frames. Too many parallel jobs lower the frame rates it reports.
+It sets `RTV_GE_AUDIT=1`, which logs each unsupported graphics feature the game uses once.
 
 Run `python3 tools/run_glider.py 4` from Linux with Wine to test Glider Crash at
 1920×1088. Use `2` for 960×544 or omit the argument for native headless testing.

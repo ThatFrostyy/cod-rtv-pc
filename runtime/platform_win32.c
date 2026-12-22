@@ -513,7 +513,11 @@ unsigned plat_buttons(u8* lx, u8* ly) {
   }
   g_pad_rx = g_pad_ry = 0;
   if (!xi_init) { xi_init = 1; HMODULE x = LoadLibraryA("xinput1_4.dll"); if (!x) x = LoadLibraryA("xinput9_1_0.dll"); if (x) p_XInputGetState = (void*)GetProcAddress(x, "XInputGetState"); }
-  XState st; if (p_XInputGetState && p_XInputGetState(0, &st) == 0) {
+  // Querying an empty slot makes Windows enumerate devices, which can stall a frame. Only look for a new pad every two seconds.
+  static u64 pad_retry; u64 now = now_us();
+  XState st; int pad = p_XInputGetState && now >= pad_retry && p_XInputGetState(0, &st) == 0;
+  if (!pad && now >= pad_retry) pad_retry = now + 2000000;
+  if (pad) {
     WORD b = st.pad.buttons;
     if (b & 0x0001) m |= 0x10; if (b & 0x0008) m |= 0x20; if (b & 0x0002) m |= 0x40; if (b & 0x0004) m |= 0x80;
     if (b & 0x0010) m |= 0x8; if (b & 0x0020) m |= 0x1; if (b & 0x0100) m |= 0x100; if (b & 0x0200) m |= 0x200;

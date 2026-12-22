@@ -136,6 +136,7 @@ static int is_branch(u32 w) {
   return 0;
 }
 extern int g_trace;
+extern int guest_is_callable(u32 addr);
 void rtv_interpret(CPU* c, u32 pc) {
   { static int h = -1; static u32 ent[64]; static unsigned cnt[64]; static int ne; static unsigned tot; if (h < 0) h = getenv("RTV_INTERPHIST") != NULL; if (h) { int k = 0; for (; k < ne; k++) if (ent[k] == pc) break; if (k == ne && ne < 64) ent[ne++] = pc; if (k < 64) cnt[k]++; if (++tot % 20000 == 0) { for (int j = 0; j < ne; j++) fprintf(stderr, "INTERP %08x x%u\n", ent[j], cnt[j]); fprintf(stderr, "INTERP --\n"); } } }
   for (;;) {
@@ -158,7 +159,7 @@ void rtv_interpret(CPU* c, u32 pc) {
       case 2: case 3: { u32 tgt = ((pc + 4) & 0xf0000000u) | ((w & 0x03ffffffu) << 2);
         if (op == 3) c->r[31] = pc + 8; exec_simple(c, slot, pc + 4);
         if (op == 3) { call_ind(c, tgt); pc += 8; continue; }
-        if (tgt < 0x08ac8000u && tgt >= 0x08810000u && 0) { call_ind(c, tgt); return; }
+        if (guest_is_callable(tgt)) { call_ind(c, tgt); return; }   // tail call, including import stubs
         pc = tgt; continue; }
       case 4: taken = c->r[rs] == c->r[rt]; break;   case 5: taken = c->r[rs] != c->r[rt]; break;
       case 6: taken = (s32)c->r[rs] <= 0; break;     case 7: taken = (s32)c->r[rs] > 0; break;
@@ -169,6 +170,7 @@ void rtv_interpret(CPU* c, u32 pc) {
     }
     if (link) c->r[31] = pc + 8;
     if (taken || !likely) exec_simple(c, slot, pc + 4);
+    if (link && taken) { call_ind(c, target); pc += 8; continue; }                                        // bltzal / bgezal
     pc = taken ? target : pc + 8;
   }
 }

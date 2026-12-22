@@ -24,6 +24,7 @@ unsigned plat_buttons(u8* lx, u8* ly);                      // current PSP butto
 void plat_look(int* dx, int* dy);                                 // mouse / right-stick look counts accumulated since the previous call
 void ge_present_frame(void);                                // called at vblank: converts displayed framebuffer and presents
 extern unsigned g_present_count;                           // frames presented so far
+void ge_begin_list(void);
 void ge_finish_render(void);
 void ge_set_render_scale(int scale);                       // 1x native through 4x internal GL rendering
 int ge_get_render_scale(void);

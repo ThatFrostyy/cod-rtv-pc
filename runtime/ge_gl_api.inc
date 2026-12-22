@@ -31,6 +31,7 @@ static void (*glBindTexture)(unsigned,unsigned);
 static void (*glTexImage2D)(unsigned,int,int,int,int,int,unsigned,unsigned,const void*);
 static void (*glTexSubImage2D)(unsigned,int,int,int,int,int,unsigned,unsigned,const void*);
 static void (*glTexParameteri)(unsigned,unsigned,int);
+static void (*glTexParameterf)(unsigned,unsigned,float);
 static void (*glFramebufferTexture2D)(unsigned,unsigned,unsigned,unsigned,int);
 static unsigned (*glCheckFramebufferStatus)(unsigned);
 static void (*glBlitFramebuffer)(int,int,int,int,int,int,int,int,unsigned,unsigned);
@@ -123,6 +124,7 @@ static int open_gl_context(void) {
   GL_LOAD(glTexImage2D);
   GL_LOAD(glTexSubImage2D);
   GL_LOAD(glTexParameteri);
+  GL_LOAD(glTexParameterf);
   GL_LOAD(glFramebufferTexture2D);
   GL_LOAD(glCheckFramebufferStatus);
   GL_LOAD(glBlitFramebuffer);

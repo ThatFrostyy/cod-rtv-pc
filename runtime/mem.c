@@ -31,6 +31,8 @@ void rtv_log(const char* fmt, ...) {
   va_end(copy); va_end(ap);
 }
 
+int (*guest_state)(char* text,size_t size,uintptr_t fault);
+
 #ifdef _WIN32
 static LONG WINAPI rtv_unhandled_exception(EXCEPTION_POINTERS* e) {
   DWORD code=e&&e->ExceptionRecord?e->ExceptionRecord->ExceptionCode:0;
@@ -42,7 +44,11 @@ static LONG WINAPI rtv_unhandled_exception(EXCEPTION_POINTERS* e) {
     char message[256]; int n=snprintf(message,sizeof message,
       "\r\nCRASH: unhandled Windows exception 0x%08lx at %p (exe base %p, access %p, guest base %p)\r\n",
       (unsigned long)code,at,(void*)base,(void*)fault,(void*)g_mem);
-    if (n>0) { DWORD written; WriteFile(g_log_handle,message,(DWORD)n,&written,NULL); FlushFileBuffers(g_log_handle); }
+    DWORD written;
+    if (n>0) WriteFile(g_log_handle,message,(DWORD)n,&written,NULL);
+    char state[1024]; n=guest_state ? guest_state(state,sizeof state,fault) : 0;
+    if (n>0) WriteFile(g_log_handle,state,(DWORD)n,&written,NULL);
+    FlushFileBuffers(g_log_handle);
   }
   return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -118,6 +124,10 @@ static void rtv_segv(int sg, siginfo_t* si, void* uc) {
   (void)uc; const char* m = "\nCRASH: host fault (guest memory access outside mapped range?) addr="; crash_write(m,strlen(m));
   char b[32]; unsigned long long a = (unsigned long long)si->si_addr; int n = 0; char t[24]; do { t[n++] = "0123456789abcdef"[a & 15]; a >>= 4; } while (a);
   for (int i = 0; i < n; i++) b[i] = t[n - 1 - i]; b[n++] = '\n'; crash_write(b,n);
+  char state[1024]; n = guest_state ? guest_state(state, sizeof state, (uintptr_t)si->si_addr) : 0; if (n > 0) crash_write(state, n);
+#ifdef RTV_FTRACE
+  extern void ftrace_dump(unsigned); ftrace_dump(400);
+#endif
   void* bt[40]; int k = backtrace(bt, 40); backtrace_symbols_fd(bt, k, 2); if (g_log_fd>=0) backtrace_symbols_fd(bt,k,g_log_fd); _exit(139); (void)sg;
 }
 static void install_segv(void) { struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = rtv_segv; sa.sa_flags = SA_SIGINFO; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL); }

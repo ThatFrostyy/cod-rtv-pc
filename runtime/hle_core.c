@@ -1,5 +1,6 @@
 // HLE dispatch: binds import stubs to handlers by name; call_ind; guest_call.
 #include "rtv_hle.h"
+#include <setjmp.h>
 #include <stdarg.h>
 
 #define MAXREG 1024
@@ -47,25 +48,68 @@ extern void rtv_interpret(CPU* c, u32 pc);
 // Code the image does not contain (the game generates blitters in BSS at runtime) is interpreted instead of recompiled.
 // The image's initialised data ends at 0x08b2d38c; everything above is BSS, so no lifted function can live there.
 #define DYN_CODE_LO 0x08b2e000u
+static const FuncEntry* find_function(u32 addr) {
+  return addr >= DYN_CODE_LO ? NULL : bsearch(&addr, g_func_table, g_func_table_n, sizeof(FuncEntry), cmp_addr);
+}
+int guest_is_callable(u32 addr) { return (addr >= STUB_LO && addr < STUB_LO + g_stubs_n * 8) || find_function(addr); }
+static int is_text(u32 addr) { return addr >= PSP_BASE && addr < STUB_LO && !(addr & 3); }
+// The lifter lost a few blocks (a call in the middle of a function, a switch case). Lifted code keeps all of its state
+// in CPU and guest memory, so the interpreter can pick up at any instruction and run until the function returns.
+static void interpret_missing(CPU* c, u32 addr) {
+  static u32 seen[32]; static unsigned n; unsigned i = 0;
+  while (i < n && seen[i] != addr) i++;
+  if (i == n && n < 32) { seen[n++] = addr; rtv_log("Interpreting unlifted guest code at %08x (ra=%08x)\n", addr, c->r[31]); }
+  rtv_interpret(c, addr);
+}
 void call_ind(CPU* c, u32 addr) {
   { static u32 ciw = 1; if (ciw == 1) { const char* e = getenv("RTV_CIWATCH"); ciw = e ? (u32)strtoul(e, NULL, 16) : 0; }
     if (ciw && c->r[31] == ciw) rtv_log("CIWATCH call_ind ra=%08x -> %08x a0=%08x a1=%08x\n", ciw, addr, c->r[4], c->r[5]); }
   if (addr >= STUB_LO && addr < STUB_LO + g_stubs_n * 8) { hle_stub(c, addr & ~7u); return; }
-  const FuncEntry* f = addr >= DYN_CODE_LO ? NULL : bsearch(&addr, g_func_table, g_func_table_n, sizeof(FuncEntry), cmp_addr);
+  const FuncEntry* f = find_function(addr);
   if (!f && addr >= DYN_CODE_LO && addr < GUEST_RAM_END && !(addr & 3)) { rtv_interpret(c, addr); return; }
+  if (!f && is_text(addr)) { interpret_missing(c, addr); return; }
   if (!f) rtv_fatal("indirect call/jump to non-function guest address %08x (ra=%08x sp=%08x)", addr, c->r[31], c->r[29]);
   f->fn(c);
 }
 void guest_bad_call(CPU* c, u32 addr) {
-  // The lifter truncated the allyKilled switch case after its LUI.
-  // Execute the branch and delay slot, then the common event dispatch.
-  if (addr == 0x0883c42cu) {
-    rtv_interpret(c,addr);
-    if (getenv("RTV_EVENT_DEBUG")) rtv_log("allyKilled dispatch returned\n");
-    return;
-  }
-  if (addr == 0) { if (g_trace) rtv_log("call to NULL ignored\n"); return; } rtv_fatal("call to unrecovered guest code %08x (ra=%08x)", addr, c->r[31]); }
+  if (addr == 0) { if (g_trace) rtv_log("call to NULL ignored\n"); return; }
+  if (addr >= DYN_CODE_LO || is_text(addr)) { call_ind(c, addr); return; }
+  rtv_fatal("call to unrecovered guest code %08x (ra=%08x)", addr, c->r[31]);
+}
 void guest_trap(CPU* c, u32 pc) { rtv_log("guest trap/break at %08x (ignored)\n", pc); (void)c; }
+
+typedef struct Protected { jmp_buf host; u32 sp; struct Protected* outer; } Protected;
+static _Thread_local Protected* protected_top;
+static _Thread_local int protected_entry;
+int guest_protect(CPU* c, u32 addr) {
+  if (protected_entry) { protected_entry = 0; return 0; }     // the call below: run the lifted body
+  Protected frame; frame.sp = c->r[29]; frame.outer = protected_top; protected_top = &frame;
+  if (!setjmp(frame.host)) { protected_entry = 1; call_ind(c, addr); }
+  else rtv_interpret(c, c->r[31]);                            // finish the function after its setjmp call
+  protected_top = frame.outer;
+  return 1;
+}
+// jmp_buf: s0-s7, sp, fp, ra, f20-f31. The caller of setjmp is the innermost frame entered above the saved sp.
+void guest_longjmp(CPU* c) {
+  u32 buf = c->r[4], value = c->r[5], sp = LD32(buf + 0x20);
+  Protected* frame = protected_top;
+  while (frame && frame->sp <= sp) frame = frame->outer;
+  if (!frame) rtv_fatal("longjmp to unknown guest frame (sp=%08x ra=%08x)", sp, LD32(buf + 0x28));
+  for (int i = 0; i < 8; i++) c->r[16 + i] = LD32(buf + i * 4);
+  c->r[29] = sp; c->r[30] = LD32(buf + 0x24); c->r[31] = LD32(buf + 0x28);
+  for (int i = 0; i < 12; i++) c->f[20 + i] = LD32(buf + 0x2c + i * 4);
+  c->r[2] = value ? value : 1;
+  protected_top = frame;
+  longjmp(frame->host, 1);
+}
+// luaD_throw(L, status): the game drops script errors silently, so log the message on top of the Lua stack.
+void guest_script_error(CPU* c) {
+  static int logged; if (logged >= 32 || !guest_mapped(c->r[4], 12)) return;
+  u32 top = LD32(c->r[4] + 8); if (!guest_mapped(top - 8, 8) || LD32(top - 8) != 4) return;
+  u32 text = LD32(top - 4); if (!guest_mapped(text, 16)) return;
+  u32 size = LD32(text + 12); if (size > 1024 || !guest_mapped(text + 16, size)) return;
+  logged++; rtv_log("Script error %u: %.*s\n", c->r[5], (int)size, gstr(text + 16));
+}
 
 u32 guest_call(CPU* c, u32 addr, u32 a0, u32 a1, u32 a2, u32 a3) {
   c->r[4] = a0; c->r[5] = a1; c->r[6] = a2; c->r[7] = a3; call_ind(c, addr); return c->r[2];

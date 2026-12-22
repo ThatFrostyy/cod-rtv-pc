@@ -95,7 +95,8 @@ void run_vblank_handlers(CPU* c) {
 
 // ---- utils / time ----
 H(sceKernelLibcGettimeofday) {
-  u64 us = (u64)time(NULL) * 1000000ull + (now_us() % 1000000ull);
+  struct timespec now; clock_gettime(CLOCK_REALTIME, &now);   // seconds and microseconds must come from one clock
+  u64 us = (u64)now.tv_sec * 1000000ull + (u64)now.tv_nsec / 1000;
   if (A0) { u32* tv = gptr(A0); tv[0] = (u32)(us / 1000000ull); tv[1] = (u32)(us % 1000000ull); }
   if (A1) { u32* tz = gptr(A1); tz[0] = 0; tz[1] = 0; } RET(0);
 }

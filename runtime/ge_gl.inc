@@ -30,6 +30,7 @@ static struct {
   int active_surface, scale;
   unsigned program, depth_program;
   int replace, depth_image;
+  int fog_range, fog_color, stencil;
   int raw, scales, uv, settings, projection, world, view, texgen, bone, ambient, diffuse, emission, global_light, light;
 } gpu;
 
@@ -85,11 +86,15 @@ static int init_gpu(void) {
   unsigned vs = compile_shader(0x8b31,vertex_shader);
   unsigned fs = compile_shader(0x8b30,
     "#version 330 compatibility\n"
-    "in vec2 st;in vec4 color;uniform sampler2D image;uniform int ref,replaceTex;out vec4 pixel;"
+    "in vec2 st;in vec4 color;in float fog;uniform sampler2D image;uniform int ref,replaceTex,stencil;uniform vec4 fogColor;"
+    // Framebuffer alpha holds the guest stencil value, so the blend alpha goes out as a second source.
+    "layout(location=0,index=0) out vec4 pixel;layout(location=0,index=1) out vec4 blend;"
     "void main(){vec4 t=texture(image,st);"
     "t=floor(t*255.0+0.5)/255.0;"
     "pixel=replaceTex!=0?t:clamp(t*color*vec4(2,2,2,1),0.0,1.0);"
-    "if(int(pixel.a*255.0+0.5)<=ref)discard;}");
+    "if(int(pixel.a*255.0+0.5)<=ref)discard;"
+    "if(fogColor.a!=0.0)pixel.rgb=mix(fogColor.rgb,pixel.rgb,clamp(fog,0.0,1.0));"
+    "blend=vec4(pixel.a);pixel.a=float(stencil)/255.0;}");
   if (!vs || !fs) return 0;
   unsigned program = glCreateProgram();
   glAttachShader(program,vs); glAttachShader(program,fs); glLinkProgram(program);
@@ -125,6 +130,9 @@ static int init_gpu(void) {
   gpu.emission=glGetUniformLocation(program,"emission");
   gpu.global_light=glGetUniformLocation(program,"globalLight");
   gpu.light=glGetUniformLocation(program,"light[0]");
+  gpu.fog_range=glGetUniformLocation(program,"fogRange");
+  gpu.fog_color=glGetUniformLocation(program,"fogColor");
+  gpu.stencil=glGetUniformLocation(program,"stencil");
   gpu.replace = glGetUniformLocation(program,"replaceTex");
   gpu.alpha_ref = glGetUniformLocation(program,"ref");
   gpu.depth_image=glGetUniformLocation(gpu.depth_program,"depthImage");
@@ -282,8 +290,8 @@ static void gpu_access(u32 addr, u32 bytes) {
 static unsigned texture_bytes(const Tex* t) {
   if (t->stride < t->w || t->stride > 512) return 0;
   if (t->fmt >= 8 && t->fmt <= 10) {
-    if (t->swz || (t->stride & 3) || (t->h & 3)) return 0;
-    return t->stride * t->h / (t->fmt == 8 ? 2 : 1);
+    if (t->stride & 3) return 0;
+    return t->stride * ((t->h + 3) & ~3u) / (t->fmt == 8 ? 2 : 1);
   }
   unsigned row;
   switch (t->fmt) {
@@ -293,60 +301,99 @@ static unsigned texture_bytes(const Tex* t) {
     case 5: row = t->stride; break;
     default: return 0;
   }
-  if (t->swz && ((t->h & 7) || (row & 15))) return 0;
-  return row * t->h;
+  if (t->swz && (row & 15)) return 0;
+  return row * (t->swz ? (t->h + 7) & ~7u : t->h);
+}
+
+// Collect the mip chain below the base level. GL needs exact halving, so stop at the first level that breaks it.
+static int mip_chain(GeState* s, const Surf* f, Tex* level, unsigned* bytes) {
+  int count = 1, last = (R(0xc6) & 4) ? (R(0xc2) >> 16) & 7 : 0;
+  for (; count <= last; count++) {
+    Tex* m = &level[count];
+    *m = level[0];
+    m->addr = vram_fix(((R(0xa8+count) & 0xff0000u) << 8) | (R(0xa0+count) & 0xffffffu));
+    m->stride = R(0xa8+count) & 0x7ff;
+    m->w = 1u << (R(0xb8+count) & 15);
+    m->h = 1u << ((R(0xb8+count) >> 8) & 15);
+    unsigned w = level[0].w >> count, h = level[0].h >> count;
+    if ((!w && !h) || m->w != (w ? w : 1) || m->h != (h ? h : 1)) break;
+    bytes[count] = texture_bytes(m);
+    if (!bytes[count] || !guest_mapped(m->addr,bytes[count]) || touches_target(f,m->addr,bytes[count])) break;
+  }
+  return count;
 }
 
 // Keep a copy of the encoded texture and palette. PSP memory addresses
 // get reused, so address equality alone isn't sufficient for cache hits.
-static void bind_guest_texture(const Tex* t, int filter, unsigned wrap, unsigned bytes) {
+static void bind_guest_texture(GeState* s, const Surf* f, const Tex* t, unsigned base_bytes) {
   typedef struct {
-    Tex tex;
+    Tex level[8];
+    int levels;
     u32 palette[256];
     u8 *pixels;
-    unsigned name;
-    int filter;
-    unsigned wrap;
+    unsigned name, checked;
+    u32 sampler[3];
   } Entry;
   static Entry cache[128][4];
   static unsigned next[128];
   static u32 converted[512*512];
+  Tex level[8] = {*t};
+  unsigned bytes[8] = {base_bytes}, total = 0;
+  int levels = mip_chain(s,f,level,bytes), in_vram = 0;
+  for (int i=0; i<levels; i++) { total += bytes[i]; in_vram |= GP(level[i].addr) < 0x08000000u; }
   unsigned palette_bytes = t->fmt == 4 ? 64 : t->fmt == 5 ? 1024 : 0;
   unsigned bucket = (t->addr * 2654435761u) >> 25;
   Entry* e = NULL;
-  for (int i=0; i<4; i++) {
+  for (int i=0; i<4 && !e; i++) {
     Entry* candidate = &cache[bucket][i];
-    if (candidate->pixels && !memcmp(&candidate->tex,t,sizeof *t) &&
-        !memcmp(candidate->palette,g_clut,palette_bytes) &&
-        !memcmp(candidate->pixels,gptr(t->addr),bytes)) {
-      e = candidate;
-      break;
+    if (!candidate->pixels || candidate->levels!=levels || memcmp(candidate->level,level,levels*sizeof *level) ||
+        memcmp(candidate->palette,g_clut,palette_bytes)) continue;
+    // The guest is stopped while a list runs, so main memory only needs one check per list.
+    if (candidate->checked != texture_epoch || in_vram) {
+      const u8* copy = candidate->pixels;
+      int l = 0;
+      for (; l<levels && !memcmp(copy,gptr(level[l].addr),bytes[l]); l++) copy += bytes[l];
+      if (l<levels) continue;
+      candidate->checked = texture_epoch;
     }
+    e = candidate;
   }
   int upload = !e;
   if (!e) e = &cache[bucket][next[bucket]++ % 4];
   if (!e->name) glGenTextures(1,&e->name);
-  if (!upload && filter==e->filter && wrap==e->wrap) {
-    glBindTexture(TEX2D,e->name);
-    return;
+  glBindTexture(TEX2D,e->name);
+  u32 sampler[3] = {R(0xc6)&0x107,R(0xc7)&0x101,R(0xc8)&0xff0003};
+  if (upload || memcmp(sampler,e->sampler,sizeof sampler)) {
+    memcpy(e->sampler,sampler,sizeof sampler);
+    unsigned min = sampler[0]&7;
+    glTexParameteri(TEX2D,MIN_FILTER,levels>1 ? 0x2700+(min&3) : NEAREST+(min&1));
+    glTexParameteri(TEX2D,MAG_FILTER,(sampler[0]&256) ? LINEAR : NEAREST);
+    glTexParameteri(TEX2D,0x2802,(sampler[1]&1) ? 0x812f : 0x2901);
+    glTexParameteri(TEX2D,0x2803,(sampler[1]&256) ? 0x812f : 0x2901);
+    // TEXLEVEL holds a signed 4.4 offset: a bias in automatic mode, the level itself in constant mode.
+    float offset = (s8)(sampler[2]>>16)/16.f;
+    int constant = (sampler[2]&3)==1;
+    glTexParameteri(TEX2D,0x813d,levels-1);
+    glTexParameterf(TEX2D,0x813a,constant ? offset : -1000.f);
+    glTexParameterf(TEX2D,0x813b,constant ? offset : 1000.f);
+    glTexParameterf(TEX2D,0x8501,constant ? 0.f : offset);
   }
-  e->filter=filter;
-  e->wrap=wrap;
-  bind_image(e->name,filter);
-  glTexParameteri(TEX2D,0x2802,(wrap & 1) ? 0x812f : 0x2901);
-  glTexParameteri(TEX2D,0x2803,(wrap & 256) ? 0x812f : 0x2901);
   if (!upload) return;
-  for (unsigned y=0; y<t->h; y++)
-    for (unsigned x=0; x<t->w; x++)
-      converted[y*t->w+x] = tex_texel(t,x,y);
-  glTexImage2D(TEX2D,0,0x8058,t->w,t->h,0,RGBA,UBYTE,converted);
-  free(e->pixels);
-  e->pixels = malloc(bytes);
-  if (e->pixels) {
-    memcpy(e->pixels,gptr(t->addr),bytes);
-    memcpy(e->palette,g_clut,palette_bytes);
-    e->tex = *t;
+  for (int l=0; l<levels; l++) {
+    const Tex* m = &level[l];
+    for (unsigned y=0; y<m->h; y++)
+      for (unsigned x=0; x<m->w; x++)
+        converted[y*m->w+x] = tex_texel(m,x,y);
+    glTexImage2D(TEX2D,l,0x8058,m->w,m->h,0,RGBA,UBYTE,converted);
   }
+  free(e->pixels);
+  u8* copy = e->pixels = malloc(total);
+  if (!copy) return;
+  for (int l=0; l<levels; copy+=bytes[l++]) memcpy(copy,gptr(level[l].addr),bytes[l]);
+  memcpy(e->palette,g_clut,palette_bytes);
+  memcpy(e->level,level,sizeof level);
+  e->levels = levels;
+  e->checked = texture_epoch;
 }
 
 static void toggle(unsigned state, int enabled) {
@@ -496,7 +543,10 @@ static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, const VType* vt, in
   unsigned alpha_op = R(0xdb)&7;
   // A set PSP mask bit preserves destination data. OpenGL can mask whole
   // channels, including the alpha-only pass used during firefights.
-  u32 mask=R(0xe8) | ((R(0xe9)&255)<<24);
+  // Alpha is the stencil buffer: it stays untouched unless a stencil operation sets it.
+  int stencil_pass = (R(0x24)&1) ? (R(0xdd)>>16)&7 : 0;
+  if ((R(0x24)&1) && ((R(0xdc)&7)!=1 || ((R(0xdd)>>8)&7) || stencil_pass>2)) return 0;
+  u32 mask=(R(0xe8)&0xffffff) | (stencil_pass ? (R(0xe9)&255)<<24 : 0xff000000u);
   if (mask) for (unsigned i=0;i<32;i+=8) {
     unsigned channel=(mask>>i)&255;
     if (channel && channel!=255) return 0;
@@ -509,7 +559,7 @@ static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, const VType* vt, in
       (R(0xc9)!=0x10100 && R(0xc9)!=0x103) ||
       ((g_tex.fmt==4 || g_tex.fmt==5) && R(0xc5)!=0xff03) ||
       ((R(0x23)&1) && (R(0xde)&7)!=7) ||
-      ((R(0x22)&1) && ((R(0xdb)>>16)!=255 || alpha_op<6)) ||
+      ((R(0x22)&1) && alpha_op!=1 && ((R(0xdb)>>16)!=255 || alpha_op<6)) ||
       ((R(0x21)&1) && blend!=0x32 &&
        !(blend==0xaa && R(0xe0)==0xffffff && !R(0xe1)) &&
        !(blend==0xa2 && R(0xe1)==0xffffff) &&
@@ -518,18 +568,24 @@ static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, const VType* vt, in
       fbits(R(0x45))-(R(0x4c)&65535)/16.f!=240 || fbits(R(0x46))-(R(0x4d)&65535)/16.f!=136) return 0;
   if (vt && !vertex_stream_valid(vt,count)) return 0;
   if (!gpu_start(f)) return 0;
-  bind_guest_texture(&g_tex, (R(0xc6)&256) ? LINEAR : NEAREST, R(0xc7), bytes);
+  bind_guest_texture(s,f,&g_tex,bytes);
+  float fog_color[4], fog_range[4] = {fbits(R(0xcd)),fbits(R(0xce))};
+  rgb24(R(0xcf),fog_color);
+  fog_color[3] = R(0x1f)&1;
+  glUniform4fv(gpu.fog_color,1,fog_color);
+  glUniform4fv(gpu.fog_range,1,fog_range);
   glUniform1i(gpu.replace,R(0xc9)==0x103);
-  glUniform1i(gpu.alpha_ref,(R(0x22)&1) ? (int)((R(0xdb)>>8)&255) - (alpha_op==7) : -1);
+  glUniform1i(gpu.alpha_ref,(R(0x22)&1) && alpha_op!=1 ? (int)((R(0xdb)>>8)&255) - (alpha_op==7) : -1);
+  glUniform1i(gpu.stencil,stencil_pass==2 ? (R(0xdc)>>8)&255 : 0);
   toggle(DEPTH_TEST,R(0x23)&1);
   glDepthRange((fbits(R(0x47))-fbits(R(0x44)))/65535.,(fbits(R(0x47))+fbits(R(0x44)))/65535.);
   glDepthMask(!(R(0xe7)&1));
-  toggle(CULL_FACE,(R(0x1d)&1) && !getenv("RTV_NOCULL"));
+  toggle(CULL_FACE,(R(0x1d)&1) && !debug_env.nocull);
   glFrontFace((R(0x9b)&1) ? 0x901 : 0x900);
   toggle(BLEND,blend==0x32 || blend==0xa2 || blend==0x2a0);
   // Projected shadows: dst - src * dst = dst * (1 - src).
   if (blend==0x2a0) glBlendFuncSeparate(0,0x0301,1,0);
-  else glBlendFuncSeparate(0x0302,blend==0xa2 ? 1 : 0x0303,1,0);
+  else glBlendFuncSeparate(0x8589,blend==0xa2 ? 1 : 0x88fb,1,0);   // (one minus) second source alpha
   if (mask) glColorMask(!(mask&0xff),!(mask&0xff00),!(mask&0xff0000),!(mask>>24));
   if (vt) {
     draw_stream(s,vt,type,count);
@@ -537,7 +593,9 @@ static int gpu_draw(GeState* s, const Surf* f, const Vtx* v, const VType* vt, in
     glUniform1i(gpu.raw,0);
     glEnableVertexAttribArray(1);
     glEnableVertexAttribArray(2);
-    for (unsigned i=3;i<6;i++) glDisableVertexAttribArray(i);
+    glEnableVertexAttribArray(3);
+    for (unsigned i=4;i<6;i++) glDisableVertexAttribArray(i);
+    glVertexAttribPointer(3,1,FLOAT32,0,sizeof *v,&v->fog);
     glVertexAttribPointer(0,4,FLOAT32,0,sizeof *v,&v->x);
     glVertexAttribPointer(1,2,FLOAT32,0,sizeof *v,&v->u);
     glVertexAttribPointer(2,4,FLOAT32,0,sizeof *v,&v->r);

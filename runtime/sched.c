@@ -41,7 +41,17 @@ GThread* gs_cur(void) { return g_cur; }
 const char* gs_cur_name(void) { return g_cur ? g_cur->name : "?"; }
 static GThread* by_uid(int uid) { for (int i = 0; i < MAXT; i++) if (g_threads[i].used && g_threads[i].uid == uid) return &g_threads[i]; return NULL; }
 
+// Describe the faulting guest access and the registers. Runs inside the crash handlers, so it only formats.
+static int thread_state(char* text, size_t size, uintptr_t fault) {
+  if (!g_cur) return 0;
+  uintptr_t base = (uintptr_t)g_mem; int n = snprintf(text, size, "Guest thread %s", g_cur->name);
+  if (fault >= base && fault - base < 0x40000000u) n += snprintf(text + n, size - n, ", access %08x", (u32)(fault - base));
+  for (int i = 0; i < 32; i++) n += snprintf(text + n, size - n, "%sr%d=%08x", i % 8 ? " " : "\r\n  ", i, g_cur->cpu.r[i]);
+  return n + snprintf(text + n, size - n, "\r\n");
+}
+
 void gs_init(void) {
+  guest_state = thread_state;
   pthread_mutex_lock(&g_big);
   pthread_cond_init(&g_host.cv, NULL); g_host.used = 0; g_host.state = TS_RUNNING; g_host.prio = 0; strcpy(g_host.name, "host");
   g_cur = &g_host; g_last_vbl = vblank_count();

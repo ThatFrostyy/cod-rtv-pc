@@ -20,6 +20,13 @@ static u32 g_clut[1024];   // CLUT entries as read (raw words / halfwords expand
 static u32 g_vaddr, g_iaddr;
 static unsigned long g_stat_prims, g_stat_tris;
 #define R(c) (s->reg[c])
+// Looked up once: getenv walks the whole environment, and some of these are tested per triangle.
+static struct { int ready; const char *nocull, *gedbg, *step, *ltdbg; } debug_env;
+static void debug_env_init(void) {
+  debug_env.ready = 1;
+  debug_env.nocull = getenv("RTV_NOCULL"); debug_env.gedbg = getenv("RTV_GEDBG");
+  debug_env.step = getenv("RTV_STEP"); debug_env.ltdbg = getenv("RTV_LTDBG");
+}
 static float fbits(u32 a) { u32 v = a << 8; float f; memcpy(&f, &v, 4); return f; }
 static u32 vram_fix(u32 a) { return (a >= 0x08000000u || (a & 0xff000000u) == 0x04000000u) ? a : 0x04000000u | (a & 0x1fffffu); }   // GE addresses without a RAM/VRAM region byte are VRAM offsets
 static u32 base_addr(GeState* s, u32 arg) { return ((R(0x10) & 0xff0000u) << 8) | (arg & 0xffffffu); }
@@ -158,7 +165,7 @@ static u32 tex_sample(GeState* s, float u, float v) {
 }
 
 // ---- vertices ----
-typedef struct { float x, y, z, w; float u, v; float r, g, b, a; float nx, ny, nz; int has_color; } Vtx;   // screen-space x,y,z after transform; w = clip w (or 1)
+typedef struct { float x, y, z, w; float u, v; float r, g, b, a; float nx, ny, nz; float fog; int has_color; } Vtx;   // screen-space x,y,z after transform; w = clip w (or 1)
 static int tsize(int fmt) { return fmt == 1 ? 1 : fmt == 2 ? 2 : fmt == 3 ? 4 : 0; }
 static int align_up(int v, int a) { return a > 1 ? (v + a - 1) & ~(a - 1) : v; }
 typedef struct { int tc, col, nrm, pos, wgt, idx, nweights, morph, through; int size; int off_w, off_tc, off_col, off_n, off_pos; } VType;
@@ -216,7 +223,7 @@ static void light_vertex(GeState* s, Vtx* v, const float* wpos, float lnx, float
 }
 
 static void decode_vertex(GeState* s, const VType* vt, u32 a, Vtx* v) {
-  memset(v, 0, sizeof *v); v->a = v->r = v->g = v->b = 1.f; float px = 0, py = 0, pz = 0; float wnx = 0, wny = 0, wnz = 0;
+  memset(v, 0, sizeof *v); v->a = v->r = v->g = v->b = v->fog = 1.f; float px = 0, py = 0, pz = 0; float wnx = 0, wny = 0, wnz = 0;
   if (vt->off_pos >= 0) { u32 o = a + (u32)vt->off_pos, st = (u32)tsize(vt->pos); px = rd_pos(o, vt->pos, vt->through); py = rd_pos(o + st, vt->pos, vt->through); pz = rd_pos(o + 2 * st, vt->pos, vt->through);
     if (vt->through && vt->pos == 2) { px = (float)(s16)LD16(o); py = (float)(s16)LD16(o + st); pz = (float)LD16(o + 2 * st); } }
   if (vt->off_n >= 0) { u32 o = a + (u32)vt->off_n, st = (u32)tsize(vt->nrm); wnx = rd_nrm(o, vt->nrm); wny = rd_nrm(o + st, vt->nrm); wnz = rd_nrm(o + 2 * st, vt->nrm); }
@@ -236,6 +243,7 @@ static void decode_vertex(GeState* s, const VType* vt, u32 a, Vtx* v) {
   float wp[3], vp[3]; mul34(g_world, lx, ly, lz, wp); mul34(g_view, wp[0], wp[1], wp[2], vp);
   const float* P = g_proj; float cx = P[0] * vp[0] + P[4] * vp[1] + P[8] * vp[2] + P[12], cy = P[1] * vp[0] + P[5] * vp[1] + P[9] * vp[2] + P[13],
     cz = P[2] * vp[0] + P[6] * vp[1] + P[10] * vp[2] + P[14], cw = P[3] * vp[0] + P[7] * vp[1] + P[11] * vp[2] + P[15];
+  if (R(0x1f) & 1) v->fog = (vp[2] + fbits(R(0xcd))) * fbits(R(0xce));   // 1 = clear, 0 = fully fogged
   v->x = cx; v->y = cy; v->z = cz; v->w = cw; v->nx = lnx; v->ny = lny; v->nz = lnz;
   if (R(0x17) & 1) light_vertex(s, v, wp, lnx, lny, lnz);
   { u32 tmode = R(0xc0) & 3; float su = fbits(R(0x48)), sv = fbits(R(0x49)), ou = fbits(R(0x4a)), ov = fbits(R(0x4b));
@@ -305,13 +313,24 @@ static float blend_factor_f(int f, float sa, float da, float fixc, int is_src, f
   switch (f) { case 0: return is_src ? dc : sc; case 1: return 1.f - (is_src ? dc : sc); case 2: return sa; case 3: return 1.f - sa; case 4: return da; case 5: return 1.f - da;
     case 6: return 2 * sa > 1 ? 1 : 2 * sa; case 7: return 1 - (2 * sa > 1 ? 1 : 2 * sa); case 8: return 2 * da > 1 ? 1 : 2 * da; case 9: return 1 - (2 * da > 1 ? 1 : 2 * da); default: return fixc; }
 }
+// The alpha channel of the framebuffer is the stencil buffer. Drawing only changes it through stencil operations.
+static u32 stencil_op(int op, u32 ref, u32 old, int fmt) {
+  u32 step = fmt == 2 ? 17 : fmt == 1 ? 255 : 1;
+  switch (op) { case 1: return 0; case 2: return ref; case 3: return ~old & 255; case 4: return old + step > 255 ? 255 : old + step; case 5: return old < step ? 0 : old - step; default: return old; }
+}
+static void store_pixel(GeState* s, const Surf* f, u32 caddr, u32 dst, u32 color) {
+  u32 mask = (R(0xe8) & 0xffffff) | ((R(0xe9) & 255) << 24);
+  color = (color & ~mask) | (dst & mask);
+  if (f->fmt == 3) ST32(caddr, color); else ST16(caddr, pack(color, f->fmt));
+}
 static _Thread_local unsigned long g_px_try, g_px_ok, g_rej_scis, g_rej_at, g_rej_z;
-static void put_pixel(GeState* s, const Surf* f, int x, int y, float z, float r, float g, float b, float a, float fu, float fv) {
+static void put_pixel(GeState* s, const Surf* f, int x, int y, float z, float r, float g, float b, float a, float fu, float fv, float fog) {
   g_px_try++;
   if (x < f->sx1 || x > f->sx2 || y < f->sy1 || y > f->sy2) { g_rej_scis++; return; }
   u32 daddr = f->depth + ((u32)y * f->depthstride + (u32)x) * 2; int zi = (int)(z + 0.5f); if (zi < 0) zi = 0; if (zi > 65535) zi = 65535;
-  // A failed depth test has no side effects in this pipeline.
-  if (R(0x23) & 1) { u32 dz = LD16(daddr); if (!test_func((int)(R(0xde) & 7), (u32)zi, dz)) { g_rej_z++; return; } }
+  // A failed depth test has no side effects unless it feeds a stencil operation.
+  int stencil = R(0x24) & 1, sops = R(0xdd), late_depth = stencil && ((sops >> 8) & 7);
+  if ((R(0x23) & 1) && !late_depth) { u32 dz = LD16(daddr); if (!test_func((int)(R(0xde) & 7), (u32)zi, dz)) { g_rej_z++; return; } }
   // texture + color
   if ((R(0x1e) & 1) && g_tex_valid) {
     u32 t = tex_sample(s, fu, fv); float tr = (t & 255) / 255.f, tg = ((t >> 8) & 255) / 255.f, tb = ((t >> 16) & 255) / 255.f, ta = (t >> 24) / 255.f;
@@ -324,8 +343,17 @@ static void put_pixel(GeState* s, const Surf* f, int x, int y, float z, float r,
     if (dbl) { r *= 2; g *= 2; b *= 2; } }
   if (r > 1) r = 1; if (g > 1) g = 1; if (b > 1) b = 1; if (a > 1) a = 1; if (r < 0) r = 0; if (g < 0) g = 0; if (b < 0) b = 0; if (a < 0) a = 0;
   if (R(0x22) & 1) { u32 at = R(0xdb), ref = (at >> 8) & 255, mask = (at >> 16) & 255; u32 av = (u32)(a * 255.f + 0.5f); if (!test_func((int)(at & 7), av & mask, ref & mask)) { g_rej_at++; return; } }
+  if ((R(0x1f) & 1) && fog < 1.f) { float k = fog > 0 ? fog : 0, fc[3]; rgb24(R(0xcf), fc); r = fc[0] + (r - fc[0]) * k; g = fc[1] + (g - fc[1]) * k; b = fc[2] + (b - fc[2]) * k; }
   u32 caddr = f->fb + ((u32)y * f->fbstride + (u32)x) * (f->fmt == 3 ? 4u : 2u);
   u32 dst = f->fmt == 3 ? LD32(caddr) : conv(LD16(caddr), f->fmt);
+  u32 salpha = dst >> 24;
+  if (stencil) {
+    u32 sref = (R(0xdc) >> 8) & 255, smask = (R(0xdc) >> 16) & 255; int fail = -1;
+    if (!test_func((int)(R(0xdc) & 7), sref & smask, salpha & smask)) fail = sops & 7;
+    else if (late_depth && (R(0x23) & 1) && !test_func((int)(R(0xde) & 7), (u32)zi, LD16(daddr))) fail = (sops >> 8) & 7;
+    if (fail >= 0) { store_pixel(s, f, caddr, dst, (dst & 0xffffff) | (stencil_op(fail, sref, salpha, f->fmt) << 24)); return; }
+    salpha = stencil_op((sops >> 16) & 7, sref, salpha, f->fmt);
+  }
   float dr = (dst & 255) / 255.f, dg = ((dst >> 8) & 255) / 255.f, db = ((dst >> 16) & 255) / 255.f, da = (dst >> 24) / 255.f;
   if (R(0x21) & 1) { u32 bm = R(0xdf); int sf = (int)(bm & 15), df = (int)((bm >> 4) & 15), eq = (int)((bm >> 8) & 7); u32 fa = R(0xe0), fb = R(0xe1);
     float fxs[3] = { (fa & 255) / 255.f, ((fa >> 8) & 255) / 255.f, ((fa >> 16) & 255) / 255.f }, fxd[3] = { (fb & 255) / 255.f, ((fb >> 8) & 255) / 255.f, ((fb >> 16) & 255) / 255.f };
@@ -334,10 +362,9 @@ static void put_pixel(GeState* s, const Surf* f, int x, int y, float z, float r,
       switch (eq) { case 0: o[i] = S + D; break; case 1: o[i] = S - D; break; case 2: o[i] = D - S; break; case 3: o[i] = S < D ? S : D; break; case 4: o[i] = S > D ? S : D; break; default: o[i] = fabsf(S - D); break; }
       if (o[i] > 1) o[i] = 1; if (o[i] < 0) o[i] = 0; }
     r = o[0]; g = o[1]; b = o[2]; }
-  u32 out = (u32)(r * 255.f + 0.5f) | ((u32)(g * 255.f + 0.5f) << 8) | ((u32)(b * 255.f + 0.5f) << 16) | ((u32)(a * 255.f + 0.5f) << 24);
+  u32 out = (u32)(r * 255.f + 0.5f) | ((u32)(g * 255.f + 0.5f) << 8) | ((u32)(b * 255.f + 0.5f) << 16) | (salpha << 24);
   g_px_ok++;
-  u32 mrgb = R(0xe8) & 0xffffff, mA = R(0xe9) & 255; if (mrgb || mA) out = (out & ~mrgb & 0xffffffu) | (dst & mrgb) | ((mA == 255) ? (dst & 0xff000000u) : (out & 0xff000000u));
-  if (f->fmt == 3) ST32(caddr, out); else ST16(caddr, pack(out, f->fmt));
+  store_pixel(s, f, caddr, dst, out);
   if (!(R(0xe7) & 1) && (R(0x23) & 1)) ST16(daddr, (u16)zi);
 }
 // A batch contains triangles from one PRIM. The GE thread owns the command
@@ -370,12 +397,23 @@ static void draw_rows(GeState* s, const Surf* f, int lane, int step) {
       float r = cv ? cv->r : pw0 * a->r + pw1 * b->r + pw2 * c->r, g = cv ? cv->g : pw0 * a->g + pw1 * b->g + pw2 * c->g, bl = cv ? cv->b : pw0 * a->b + pw1 * b->b + pw2 * c->b, al = cv ? cv->a : pw0 * a->a + pw1 * b->a + pw2 * c->a;
       float u = pw0 * a->u + pw1 * b->u + pw2 * c->u, v = pw0 * a->v + pw1 * b->v + pw2 * c->v, z = w0 * a->z + w1 * b->z + w2 * c->z;
       if (through) { u /= (float)g_tex.w; v /= (float)g_tex.h; }
-      put_pixel(s, f, x, y, z, r, g, bl, al, u, v);
+      put_pixel(s, f, x, y, z, r, g, bl, al, u, v, pw0 * a->fog + pw1 * b->fog + pw2 * c->fog);
     }
   }
 }
 
+typedef struct { Vtx a, b; int x0, x1, y0, y1, through; float du, dv; } Rect;
+static Rect rect;
+static void draw_rect_rows(GeState* s, const Surf* f, int lane, int step) {
+  const Rect* q = &rect; const Vtx *a = &q->a, *b = &q->b;
+  for (int y = q->y0 + ((lane - q->y0) & (step - 1)); y <= q->y1; y += step) for (int x = q->x0; x <= q->x1; x++) {
+    float u = a->u + ((float)x + 0.5f - a->x) * q->du, v = a->v + ((float)y + 0.5f - a->y) * q->dv; if (q->through) { u /= (float)g_tex.w; v /= (float)g_tex.h; }
+    put_pixel(s, f, x, y, b->z, b->r, b->g, b->b, b->a, u, v, b->fog); }
+}
+
+typedef void RowJob(GeState* s, const Surf* f, int lane, int step);
 #ifndef RTV_FTRACE
+static RowJob* row_job;
 static pthread_mutex_t row_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t row_start = PTHREAD_COND_INITIALIZER;
 static pthread_cond_t row_done = PTHREAD_COND_INITIALIZER;
@@ -392,7 +430,7 @@ static void* row_worker(void* arg) {
     while (seen == generation) pthread_cond_wait(&row_start, &row_lock);
     seen = generation;
     pthread_mutex_unlock(&row_lock);
-    draw_rows(row_state, row_surface, lane, LANES);
+    row_job(row_state, row_surface, lane, LANES);
     pthread_mutex_lock(&row_lock);
     if (--pending == 0) pthread_cond_signal(&row_done);
   }
@@ -401,19 +439,22 @@ static void* row_worker(void* arg) {
 
 static int independent_rows(GeState* s, const Surf* f) {
   // Keep framebuffer feedback, overlapping targets and unusual strides serial.
-  if ((R(0x1e) & 1) && GP(g_tex.addr) < 0x08000000u) return 0;
+  u32 tex = GP(g_tex.addr), tex_end = tex + (g_tex.stride > g_tex.w ? g_tex.stride : g_tex.w) * g_tex.h * 4;
+  int vram_tex = (R(0x1e) & 1) && tex < 0x08000000u;
   u32 width = f->sx2 + 1, height = f->sy2 + 1;
   u32 fb = GP(f->fb), depth = GP(f->depth);
   u32 fb_end = fb + height * f->fbstride * (f->fmt == 3 ? 4 : 2);
   if (width > f->fbstride || fb < 0x04000000 || fb_end > 0x04200000) return 0;
+  if (vram_tex && tex < fb_end && tex_end > fb) return 0;
   if (!(R(0x23) & 1)) return 1;
   u32 depth_end = depth + height * f->depthstride * 2;
+  if (vram_tex && tex < depth_end && tex_end > depth) return 0;
   return width <= f->depthstride && (depth_end <= fb || depth >= fb_end);
 }
 
-static int parallel_rows(GeState* s, const Surf* f) {
+static int parallel_rows(GeState* s, const Surf* f, RowJob* job) {
   static int started;
-  if (pixel_bounds < 4096 || !independent_rows(s, f) || getenv("RTV_GEDBG")) return 0;
+  if (pixel_bounds < 4096 || !independent_rows(s, f) || debug_env.gedbg) return 0;
   if (!started) {
     started = 1;
     for (int lane = 1; lane < LANES; lane++) {
@@ -425,13 +466,14 @@ static int parallel_rows(GeState* s, const Surf* f) {
   }
   if (workers != LANES - 1) return 0;
   pthread_mutex_lock(&row_lock);
+  row_job = job;
   row_state = s;
   row_surface = f;
   pending = workers;
   generation++;
   pthread_cond_broadcast(&row_start);
   pthread_mutex_unlock(&row_lock);
-  draw_rows(s, f, 0, LANES);
+  job(s, f, 0, LANES);
   pthread_mutex_lock(&row_lock);
   while (pending) pthread_cond_wait(&row_done, &row_lock);
   pthread_mutex_unlock(&row_lock);
@@ -444,7 +486,7 @@ static void flush_triangles(GeState* s, const Surf* f) {
 #ifdef RTV_FTRACE
   draw_rows(s, f, 0, 1);
 #else
-  if (!parallel_rows(s, f)) draw_rows(s, f, 0, 1);
+  if (!parallel_rows(s, f, draw_rows)) draw_rows(s, f, 0, 1);
 #endif
   triangle_count = 0;
   pixel_bounds = 0;
@@ -455,7 +497,7 @@ static void raster_tri(GeState* s, const Surf* f, const Vtx* a, const Vtx* b, co
   int x0 = (int)floorf(minx), x1 = (int)ceilf(maxx), y0 = (int)floorf(miny), y1 = (int)ceilf(maxy);
   if (x0 < f->sx1) x0 = f->sx1; if (y0 < f->sy1) y0 = f->sy1; if (x1 > f->sx2) x1 = f->sx2; if (y1 > f->sy2) y1 = f->sy2; if (x0 > x1 || y0 > y1) return;
   float area = (b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x); if (area == 0) return;
-  if (!through && (R(0x1d) & 1) && !getenv("RTV_NOCULL")) { int cw = area < 0; int cullmode = (int)(R(0x9b) & 1); if (cullmode == 0 ? !cw : cw) return; }   // cullmode 0 = cull counter-clockwise? see tuning note
+  if (!through && (R(0x1d) & 1) && !debug_env.nocull) { int cw = area < 0; int cullmode = (int)(R(0x9b) & 1); if (cullmode == 0 ? !cw : cw) return; }   // cullmode 0 = cull counter-clockwise? see tuning note
   ge_mark_dirty_rect(f->fb,f->depth,x0,y0,x1,y1);
   batch[triangle_count++] = (Triangle){*a, *b, *c, x0, x1, y0, y1, through, area};
   pixel_bounds += (x1 - x0 + 1) * (y1 - y0 + 1);
@@ -473,7 +515,7 @@ static void draw_clipped_tri(GeState* s, const Surf* f, Vtx* a, Vtx* b, Vtx* c, 
   for (int i = 0; i < 3; i++) { Vtx* p = &in[i]; Vtx* q = &in[(i + 1) % 3]; float dp = p->z + p->w, dq = q->z + q->w;
     if (dp >= 0) out[n++] = *p;
     if ((dp >= 0) != (dq >= 0)) { float t = dp / (dp - dq); Vtx m; m.x = p->x + (q->x - p->x) * t; m.y = p->y + (q->y - p->y) * t; m.z = p->z + (q->z - p->z) * t; m.w = p->w + (q->w - p->w) * t;
-      m.u = p->u + (q->u - p->u) * t; m.v = p->v + (q->v - p->v) * t; m.r = p->r + (q->r - p->r) * t; m.g = p->g + (q->g - p->g) * t; m.b = p->b + (q->b - p->b) * t; m.a = p->a + (q->a - p->a) * t; m.has_color = p->has_color; m.nx = p->nx; m.ny = p->ny; m.nz = p->nz; out[n++] = m; } }
+      m.u = p->u + (q->u - p->u) * t; m.v = p->v + (q->v - p->v) * t; m.r = p->r + (q->r - p->r) * t; m.g = p->g + (q->g - p->g) * t; m.b = p->b + (q->b - p->b) * t; m.a = p->a + (q->a - p->a) * t; m.fog = p->fog + (q->fog - p->fog) * t; m.has_color = p->has_color; m.nx = p->nx; m.ny = p->ny; m.nz = p->nz; out[n++] = m; } }
   if (n < 3) return;
   for (int i = 0; i < n; i++) if (out[i].w <= 1e-9f) return;
   for (int i = 0; i < n; i++) to_screen(s, &out[i], 0);
@@ -486,41 +528,70 @@ static void fill_rect(GeState* s, const Surf* f, const Vtx* a, const Vtx* b, int
   ge_mark_dirty_rect(f->fb,f->depth,ix0,iy0,ix1,iy1);
   if (clear) {
     u32 cm = R(0xd3); u32 col = (u32)(b->r * 255.f + 0.5f) | ((u32)(b->g * 255.f + 0.5f) << 8) | ((u32)(b->b * 255.f + 0.5f) << 16) | ((u32)(b->a * 255.f + 0.5f) << 24); int zi = (int)(b->z + 0.5f); if (zi < 0) zi = 0; if (zi > 65535) zi = 65535;
+    u32 keep = ((cm & 0x100) ? 0 : 0xffffffu) | ((cm & 0x200) ? 0 : 0xff000000u);
     for (int y = iy0; y <= iy1; y++) for (int x = ix0; x <= ix1; x++) { if (x < f->sx1 || x > f->sx2 || y < f->sy1 || y > f->sy2) continue;
-      if (cm & 0x100) { u32 ca = f->fb + ((u32)y * f->fbstride + (u32)x) * (f->fmt == 3 ? 4u : 2u); if (f->fmt == 3) { u32 old = LD32(ca); ST32(ca, (col & 0xffffffu) | ((cm & 0x200) ? (col & 0xff000000u) : (old & 0xff000000u))); } else ST16(ca, pack(col, f->fmt)); }
+      if (keep != 0xffffffffu) { u32 ca = f->fb + ((u32)y * f->fbstride + (u32)x) * (f->fmt == 3 ? 4u : 2u); if (f->fmt == 3) ST32(ca, (col & ~keep) | (LD32(ca) & keep)); else ST16(ca, pack(keep ? (col & ~keep) | (conv(LD16(ca), f->fmt) & keep) : col, f->fmt)); }
       if (cm & 0x400) ST16(f->depth + ((u32)y * f->depthstride + (u32)x) * 2, (u16)zi); }
     return; }
   float du = (b->u - a->u) / (x1 - x0 > 0 ? (b->x - a->x) : 1.f), dv = (b->v - a->v) / (y1 - y0 > 0 ? (b->y - a->y) : 1.f);
-  for (int y = iy0; y <= iy1; y++) for (int x = ix0; x <= ix1; x++) {
-    float u = a->u + ((float)x + 0.5f - a->x) * du, v = a->v + ((float)y + 0.5f - a->y) * dv; if (through) { u /= (float)g_tex.w; v /= (float)g_tex.h; }
-    put_pixel(s, f, x, y, b->z, b->r, b->g, b->b, b->a, u, v); }
+  if (ix0 < f->sx1) ix0 = f->sx1; if (iy0 < f->sy1) iy0 = f->sy1;
+  if (ix1 > f->sx2) ix1 = f->sx2; if (iy1 > f->sy2) iy1 = f->sy2;
+  if (ix0 > ix1 || iy0 > iy1) return;
+  rect = (Rect){*a, *b, ix0, ix1, iy0, iy1, through, du, dv};
+  pixel_bounds = (unsigned)(ix1 - ix0 + 1) * (unsigned)(iy1 - iy0 + 1);
+#ifndef RTV_FTRACE
+  if (!parallel_rows(s, f, draw_rect_rows))
+#endif
+    draw_rect_rows(s, f, 0, 1);
+  pixel_bounds = 0;
 }
 static void draw_line(GeState* s, const Surf* f, const Vtx* a, const Vtx* b) {
-  int n = (int)fmaxf(fabsf(b->x - a->x), fabsf(b->y - a->y)) + 1; for (int i = 0; i <= n; i++) { float t = n ? (float)i / (float)n : 0; put_pixel(s, f, (int)(a->x + (b->x - a->x) * t), (int)(a->y + (b->y - a->y) * t), a->z + (b->z - a->z) * t, a->r + (b->r - a->r) * t, a->g + (b->g - a->g) * t, a->b + (b->b - a->b) * t, a->a + (b->a - a->a) * t, 0, 0); } }
+  int n = (int)fmaxf(fabsf(b->x - a->x), fabsf(b->y - a->y)) + 1; for (int i = 0; i <= n; i++) { float t = n ? (float)i / (float)n : 0; put_pixel(s, f, (int)(a->x + (b->x - a->x) * t), (int)(a->y + (b->y - a->y) * t), a->z + (b->z - a->z) * t, a->r + (b->r - a->r) * t, a->g + (b->g - a->g) * t, a->b + (b->b - a->b) * t, a->a + (b->a - a->a) * t, 0, 0, a->fog + (b->fog - a->fog) * t); } }
 
 static void apply_color_defaults(GeState* s, Vtx* v) {
   if (!v->has_color) { u32 amb = R(0x5c), al = R(0x5d); v->r = (amb & 255) / 255.f; v->g = ((amb >> 8) & 255) / 255.f; v->b = ((amb >> 16) & 255) / 255.f; v->a = (al & 255) / 255.f; }
 }
 static int profiling=-1;
+// Bumped whenever guest memory may have changed under cached textures.
+static unsigned texture_epoch=1;
+void ge_begin_list(void) { texture_epoch++; if (!debug_env.ready) debug_env_init(); }
 // Host time in each render stage, aggregated over 60 display intervals.
 static struct {
   u64 cpu_us,gl_us,sync_us,present_us,decode_us;
   unsigned cpu,gl,sync;
 } perf;
 #include "ge_gl.inc"
+// RTV_GE_AUDIT=1: log the first draw that uses each GE feature the renderer does not implement.
+static void audit(GeState* s, const VType* vt, int clear) {
+  static unsigned seen; unsigned now = 0;
+  if (clear) return;
+  if ((R(0x21) & 1) && (R(0x20) & 1)) now |= 1;
+  if (R(0x27) & 1) now |= 4;
+  if (R(0x28) & 1) now |= 8;
+  if (vt->morph > 1) now |= 16;
+  if ((R(0x1e) & 1) && ((R(0xc2) >> 16) & 7) && (R(0xc6) & 4) && (R(0xc8) & 3) == 2) now |= 32;
+  if (!vt->through && (R(0x17) & 1)) for (u32 l = 0; l < 4; l++) if ((R(0x18 + l) & 1) && (R(0x5f + l) & 3)) now |= 64;
+  if ((R(0x1e) & 1) && (1u << (R(0xb8) & 15)) > 512) now |= 128;
+  static const char* const name[] = {"dither", "?", "colour-test", "logic-op", "morph", "mip-slope", "specular", "texture>512"};
+  for (unsigned i = 0; i < 8; i++) if ((now & ~seen) >> i & 1)
+    rtv_log("GEAUDIT %s frame=%u fog=%g/%g/%06x stencil=%06x/%06x ctest=%x/%06x/%06x logic=%x mip=%x/%x/%06x vt=%06x\n", name[i], g_present_count,
+            fbits(R(0xcd)), fbits(R(0xce)), R(0xcf), R(0xdc), R(0xdd), R(0xd8), R(0xd9), R(0xda), R(0xe6), R(0xc2), R(0xc6), R(0xc8), R(0x12));
+  seen |= now;
+}
 void ge_prim(GeState* s, u32 arg) {
   u32 type = (arg >> 16) & 7, count = arg & 0xffff; if (!count) return; VType vt; vtype_parse(R(0x12), &vt); if (vt.off_pos < 0) return;
   { static int pc = -1; if (pc < 0) pc = getenv("RTV_PRIMCNT") != NULL; if (pc) { extern unsigned g_present_count; static unsigned lastp, nd, no; Surf sf = surf_get(s); if (g_present_count != lastp) { if ((lastp >= 2290 && lastp <= 2330) || lastp % 20 == 0) rtv_log("PRIMCNT present=%u disp=%u off=%u\n", lastp, nd, no); lastp = g_present_count; nd = no = 0; } if (sf.fb == 0x04000000u || sf.fb == 0x04088000u) nd++; else no++; } }
-  g_stat_prims++; if (getenv("RTV_GEDBG") && g_stat_prims % 500 == 0) rtv_log("GESTAT prims=%lu tris=%lu try=%lu ok=%lu scis=%lu at=%lu z=%lu sc=%d,%d-%d,%d\n", g_stat_prims, g_stat_tris, g_px_try, g_px_ok, g_rej_scis, g_rej_at, g_rej_z, surf_get(s).sx1, surf_get(s).sy1, surf_get(s).sx2, surf_get(s).sy2);
+  g_stat_prims++; if (debug_env.gedbg && g_stat_prims % 500 == 0) rtv_log("GESTAT prims=%lu tris=%lu try=%lu ok=%lu scis=%lu at=%lu z=%lu sc=%d,%d-%d,%d\n", g_stat_prims, g_stat_tris, g_px_try, g_px_ok, g_rej_scis, g_rej_at, g_rej_z, surf_get(s).sx1, surf_get(s).sy1, surf_get(s).sx2, surf_get(s).sy2);
   tex_setup(s); Surf f = surf_get(s); int through = vt.through, clear = R(0xd3) & 1;
   if (clear) { through = 1; }
+  static int auditing = -1; if (auditing < 0) auditing = getenv("RTV_GE_AUDIT") != NULL; if (auditing) audit(s, &vt, clear);
   static Vtx vtx[70000]; if (count > 65535) count = 65535;
-  if (getenv("RTV_GEDBG") && g_present_count > (unsigned)atoi(getenv("RTV_GEDBG"))) { static char seen[512][64]; static int ns; char key[64]; snprintf(key, sizeof key, "t%u v%06x tex%u f%d %ux%u s%u z%d cf%u", type, R(0x12), R(0x1e) & 1, g_tex.fmt, g_tex.w, g_tex.h, g_tex.stride, g_tex.swz, g_tex.clutfmt); int f = 0; for (int i = 0; i < ns; i++) if (!strcmp(seen[i], key)) f = 1; if (!f && ns < 512) { strcpy(seen[ns++], key); rtv_log("PRIMKIND %s addr=%08x fn=%x blend=%u/%08x at=%u/%08x count=%u first-vtx(raw)=%08x %08x %08x %08x\n", key, g_tex.addr, R(0xc9), R(0x21) & 1, R(0xdf), R(0x22) & 1, R(0xdb), arg & 0xffff, LD32(g_vaddr), LD32(g_vaddr + 4), LD32(g_vaddr + 8), LD32(g_vaddr + 12)); } }
+  if (debug_env.gedbg && g_present_count > (unsigned)atoi(debug_env.gedbg)) { static char seen[512][64]; static int ns; char key[64]; snprintf(key, sizeof key, "t%u v%06x tex%u f%d %ux%u s%u z%d cf%u", type, R(0x12), R(0x1e) & 1, g_tex.fmt, g_tex.w, g_tex.h, g_tex.stride, g_tex.swz, g_tex.clutfmt); int f = 0; for (int i = 0; i < ns; i++) if (!strcmp(seen[i], key)) f = 1; if (!f && ns < 512) { strcpy(seen[ns++], key); rtv_log("PRIMKIND %s addr=%08x fn=%x blend=%u/%08x at=%u/%08x count=%u first-vtx(raw)=%08x %08x %08x %08x\n", key, g_tex.addr, R(0xc9), R(0x21) & 1, R(0xdf), R(0x22) & 1, R(0xdb), arg & 0xffff, LD32(g_vaddr), LD32(g_vaddr + 4), LD32(g_vaddr + 8), LD32(g_vaddr + 12)); } }
   if (0) rtv_log("PRIM type=%u count=%u vtype=%06x base=%06x vaddr=%06x iaddr=%06x fb=%06x/%u fmt=%u thr=%d clear=%u tex=%u\n", type, count, R(0x12), R(0x10), R(0x01), R(0x02), R(0x9c), R(0x9d) & 0x7ff, R(0xd2) & 3, through, R(0xd3) & 1, R(0x1e) & 1);
   if (profiling<0) profiling=getenv("RTV_GE_PROFILE")!=NULL;
   u64 start=profiling ? now_us() : 0;
   static int direct=-1;
-  if (direct<0) direct=!(getenv("RTV_CPU_VERTEX") || getenv("RTV_STEP") || getenv("RTV_LTDBG"));
+  if (direct<0) direct=!(getenv("RTV_CPU_VERTEX") || debug_env.step || debug_env.ltdbg);
   if (!through && direct && gpu_draw(s,&f,NULL,&vt,type,count)) {
     if (profiling) { perf.gl++; perf.gl_us+=now_us()-start; }
     return;
@@ -535,10 +606,10 @@ void ge_prim(GeState* s, u32 arg) {
     decode_vertex(s, &vt, addr, &vtx[i]); apply_color_defaults(s, &vtx[i]); }
   if (clear && !vt.through) { /* clear rects are always issued in through mode, but tolerate transformed ones */ for (u32 i = 0; i < count; i++) to_screen(s, &vtx[i], 0); }
   if (!through) for (u32 i = 0; i < count; i++) { /* keep clip-space for clipping; screen conversion happens per clipped polygon */ }
-  if (getenv("RTV_STEP") && g_present_count >= (unsigned)atoi(getenv("RTV_STEP")) && g_present_count < (unsigned)atoi(getenv("RTV_STEP")) + 3) { rtv_log("PRIM type=%u n=%u clear=%x tex=%u blend=%u/%08x at=%u/%08x zt=%u/%x zw=%u fn=%x fb=%08x cmask=%x/%x v0=%g,%g..%g,%g c=%g,%g,%g,%g\n", type, count, R(0xd3), R(0x1e) & 1, R(0x21) & 1, R(0xdf), R(0x22) & 1, R(0xdb), R(0x23) & 1, R(0xde), R(0xe7), R(0xc9), f.fb, R(0xe8), R(0xe9), vtx[0].x, vtx[0].y, vtx[count-1].x, vtx[count-1].y, vtx[count-1].r, vtx[count-1].g, vtx[count-1].b, vtx[count-1].a); if (type == 4) { rtv_log("STEPVP xs=%g ys=%g zs=%g xc=%g yc=%g zc=%g off=%u,%u\n", fbits(R(0x42)), fbits(R(0x43)), fbits(R(0x44)), fbits(R(0x45)), fbits(R(0x46)), fbits(R(0x47)), R(0x4c), R(0x4d)); for (int k = 0; k < 4; k++) rtv_log("  proj[%d]=%g %g %g %g\n", k, g_proj[k*4], g_proj[k*4+1], g_proj[k*4+2], g_proj[k*4+3]); for (u32 i = 0; i < 6; i++) rtv_log("  v%u clip=%g,%g,%g,%g\n", i, vtx[i].x, vtx[i].y, vtx[i].z, vtx[i].w); } if (0) for (u32 i = 0; i < count && i < 6; i++) rtv_log("STEP prim type=%u n=%u v%u xyz=%g,%g,%g uv=%g,%g rgba=%g,%g,%g,%g clear=%u fbaddr=%08x tex=%u\n", type, count, i, vtx[i].x, vtx[i].y, vtx[i].z, vtx[i].u, vtx[i].v, vtx[i].r, vtx[i].g, vtx[i].b, vtx[i].a, R(0xd3) & 1, f.fb, R(0x1e) & 1); }
-  if (getenv("RTV_LTDBG") && g_present_count >= (unsigned)atoi(getenv("RTV_LTDBG")) && g_present_count < (unsigned)atoi(getenv("RTV_LTDBG")) + 2) { static unsigned lp; rtv_log("LT lte=%u l=%u%u%u%u cmat=%x emc=%06x amc=%06x dmc=%06x smc=%06x ama=%02x alc=%06x ala=%02x lmode=%u type=%x,%x,%x,%x vt=%06x n=%u shade=%u\n", R(0x17)&1, R(0x18)&1,R(0x19)&1,R(0x1a)&1,R(0x1b)&1, R(0x53)&7, R(0x54)&0xffffff, R(0x55)&0xffffff, R(0x56)&0xffffff, R(0x57)&0xffffff, R(0x58)&0xff, R(0x5c)&0xffffff, R(0x5d)&0xff, R(0x5e)&1, R(0x5f)&0xffff, R(0x60)&0xffff, R(0x61)&0xffff, R(0x62)&0xffff, R(0x12), count, R(0x50)&1); (void)lp;
+  if (debug_env.step && g_present_count >= (unsigned)atoi(debug_env.step) && g_present_count < (unsigned)atoi(debug_env.step) + 3) { rtv_log("PRIM type=%u n=%u clear=%x tex=%u blend=%u/%08x at=%u/%08x zt=%u/%x zw=%u fn=%x fb=%08x cmask=%x/%x v0=%g,%g..%g,%g c=%g,%g,%g,%g\n", type, count, R(0xd3), R(0x1e) & 1, R(0x21) & 1, R(0xdf), R(0x22) & 1, R(0xdb), R(0x23) & 1, R(0xde), R(0xe7), R(0xc9), f.fb, R(0xe8), R(0xe9), vtx[0].x, vtx[0].y, vtx[count-1].x, vtx[count-1].y, vtx[count-1].r, vtx[count-1].g, vtx[count-1].b, vtx[count-1].a); if (type == 4) { rtv_log("STEPVP xs=%g ys=%g zs=%g xc=%g yc=%g zc=%g off=%u,%u\n", fbits(R(0x42)), fbits(R(0x43)), fbits(R(0x44)), fbits(R(0x45)), fbits(R(0x46)), fbits(R(0x47)), R(0x4c), R(0x4d)); for (int k = 0; k < 4; k++) rtv_log("  proj[%d]=%g %g %g %g\n", k, g_proj[k*4], g_proj[k*4+1], g_proj[k*4+2], g_proj[k*4+3]); for (u32 i = 0; i < 6; i++) rtv_log("  v%u clip=%g,%g,%g,%g\n", i, vtx[i].x, vtx[i].y, vtx[i].z, vtx[i].w); } if (0) for (u32 i = 0; i < count && i < 6; i++) rtv_log("STEP prim type=%u n=%u v%u xyz=%g,%g,%g uv=%g,%g rgba=%g,%g,%g,%g clear=%u fbaddr=%08x tex=%u\n", type, count, i, vtx[i].x, vtx[i].y, vtx[i].z, vtx[i].u, vtx[i].v, vtx[i].r, vtx[i].g, vtx[i].b, vtx[i].a, R(0xd3) & 1, f.fb, R(0x1e) & 1); }
+  if (debug_env.ltdbg && g_present_count >= (unsigned)atoi(debug_env.ltdbg) && g_present_count < (unsigned)atoi(debug_env.ltdbg) + 2) { static unsigned lp; rtv_log("LT lte=%u l=%u%u%u%u cmat=%x emc=%06x amc=%06x dmc=%06x smc=%06x ama=%02x alc=%06x ala=%02x lmode=%u type=%x,%x,%x,%x vt=%06x n=%u shade=%u\n", R(0x17)&1, R(0x18)&1,R(0x19)&1,R(0x1a)&1,R(0x1b)&1, R(0x53)&7, R(0x54)&0xffffff, R(0x55)&0xffffff, R(0x56)&0xffffff, R(0x57)&0xffffff, R(0x58)&0xff, R(0x5c)&0xffffff, R(0x5d)&0xff, R(0x5e)&1, R(0x5f)&0xffff, R(0x60)&0xffff, R(0x61)&0xffff, R(0x62)&0xffff, R(0x12), count, R(0x50)&1); (void)lp;
     if (R(0x17)&1) for (int l = 0; l < 4; l++) if (R(0x18+l)&1) rtv_log("  L%d pos=%g,%g,%g dir=%g,%g,%g amb=%06x dif=%06x spc=%06x att=%g,%g,%g\n", l, fbits(R(0x63+3*l)), fbits(R(0x64+3*l)), fbits(R(0x65+3*l)), fbits(R(0x6f+3*l)), fbits(R(0x70+3*l)), fbits(R(0x71+3*l)), R(0x8f+3*l)&0xffffff, R(0x90+3*l)&0xffffff, R(0x91+3*l)&0xffffff, fbits(R(0x7b+3*l)), fbits(R(0x7c+3*l)), fbits(R(0x7d+3*l))); }
-  if (getenv("RTV_GEDBG")) { static int nd; if (nd++ < 12) for (u32 i = 0; i < count && i < 4; i++) rtv_log("  v%u xyzw=%g,%g,%g,%g uv=%g,%g rgba=%g,%g,%g,%g texfmt=%d %ux%u addr=%08x blend=%u/%08x atest=%u/%08x ztest=%u/%08x texfn=%08x\n", i, vtx[i].x, vtx[i].y, vtx[i].z, vtx[i].w, vtx[i].u, vtx[i].v, vtx[i].r, vtx[i].g, vtx[i].b, vtx[i].a, g_tex.fmt, g_tex.w, g_tex.h, g_tex.addr, R(0x21) & 1, R(0xdf), R(0x22) & 1, R(0xdb), R(0x23) & 1, R(0xde), R(0xc9)); }
+  if (debug_env.gedbg) { static int nd; if (nd++ < 12) for (u32 i = 0; i < count && i < 4; i++) rtv_log("  v%u xyzw=%g,%g,%g,%g uv=%g,%g rgba=%g,%g,%g,%g texfmt=%d %ux%u addr=%08x blend=%u/%08x atest=%u/%08x ztest=%u/%08x texfn=%08x\n", i, vtx[i].x, vtx[i].y, vtx[i].z, vtx[i].w, vtx[i].u, vtx[i].v, vtx[i].r, vtx[i].g, vtx[i].b, vtx[i].a, g_tex.fmt, g_tex.w, g_tex.h, g_tex.addr, R(0x21) & 1, R(0xdf), R(0x22) & 1, R(0xdb), R(0x23) & 1, R(0xde), R(0xc9)); }
   if (profiling) { u64 t=now_us(); perf.decode_us+=t-start; start=t; }
   if ((type==6 && R(0xd3)==0x401 && gpu_clear_depth(&f,vtx,count)) ||
       (!through && gpu_draw(s, &f, vtx, NULL, type, count))) {
@@ -548,7 +619,7 @@ void ge_prim(GeState* s, u32 arg) {
   gpu_sync();
   if (profiling) start=now_us();
   switch (type) {
-    case 0: for (u32 i = 0; i < count; i++) { Vtx v = vtx[i]; if (!through) { if (v.w <= 0) continue; to_screen(s, &v, 0); } ge_mark_dirty_rect(f.fb,f.depth,(int)v.x,(int)v.y,(int)v.x,(int)v.y); put_pixel(s, &f, (int)v.x, (int)v.y, v.z, v.r, v.g, v.b, v.a, 0, 0); } break;
+    case 0: for (u32 i = 0; i < count; i++) { Vtx v = vtx[i]; if (!through) { if (v.w <= 0) continue; to_screen(s, &v, 0); } ge_mark_dirty_rect(f.fb,f.depth,(int)v.x,(int)v.y,(int)v.x,(int)v.y); put_pixel(s, &f, (int)v.x, (int)v.y, v.z, v.r, v.g, v.b, v.a, 0, 0, v.fog); } break;
     case 1: case 2: { u32 step = type == 1 ? 2 : 1; for (u32 i = 0; i + 1 < count; i += step) { Vtx a = vtx[i], b = vtx[i + 1]; if (!through) { if (a.w <= 0 || b.w <= 0) continue; to_screen(s, &a, 0); to_screen(s, &b, 0); } ge_mark_dirty_rect(f.fb,f.depth,(int)fminf(a.x,b.x),(int)fminf(a.y,b.y),(int)fmaxf(a.x,b.x),(int)fmaxf(a.y,b.y)); draw_line(s, &f, &a, &b); } break; }
     case 3: for (u32 i = 0; i + 2 < count; i += 3) { Vtx a = vtx[i], b = vtx[i + 1], c = vtx[i + 2]; draw_clipped_tri(s, &f, &a, &b, &c, through); } break;
     case 4: for (u32 i = 0; i + 2 < count; i++) { Vtx a = vtx[i], b = vtx[i + 1], c = vtx[i + 2]; if (i & 1) { Vtx t = a; a = b; b = t; } draw_clipped_tri(s, &f, &a, &b, &c, through); } break;
@@ -560,19 +631,26 @@ void ge_prim(GeState* s, u32 arg) {
   if (profiling) {
     u64 cost=now_us()-start;
     perf.cpu++; perf.cpu_us+=cost;
-    if (perf.cpu<=2)
-      rtv_log("GE fallback frame=%u type=%u through=%d clear=%x tex=%d blend=%x mask=%x/%x\n",
-              g_present_count,type,through,R(0xd3),g_tex.fmt,R(0xdf),R(0xe8),R(0xe9));
+    if (g_present_count%300==0)
+      rtv_log("GE fallback frame=%u us=%u type=%u n=%u through=%d clear=%x tex=%d %08x %ux%u fn=%x blend=%x/%06x/%06x "
+              "mask=%x/%x atest=%x/%x z=%x/%x fb=%x %08x/%u scissor=%d,%d-%d,%d shade=%x mip=%x\n",
+              g_present_count,(unsigned)cost,type,count,through,R(0xd3),g_tex.fmt,g_tex.addr,g_tex.w,g_tex.h,R(0xc9),
+              (R(0x21)&1) ? R(0xdf) : 0xfff,R(0xe0),R(0xe1),R(0xe8),R(0xe9),R(0x22)&1,R(0xdb),R(0x23)&1,R(0xde),
+              f.fmt,f.fb,f.fbstride,f.sx1,f.sy1,f.sx2,f.sy2,R(0x50),R(0xc2));
   }
 }
-void ge_bezier_spline(GeState* s, u32 cmd, u32 arg) { (void)s; (void)cmd; (void)arg; }
+void ge_bezier_spline(GeState* s, u32 cmd, u32 arg) {
+  static int warned; (void)s;
+  if (!warned++) rtv_log("GE: curved surface command %02x (%06x) is not implemented\n", cmd, arg);
+}
 void ge_transfer(GeState* s) {   // TRXKICK: block copy between guest buffers
   u32 src = vram_fix(((R(0xb3) & 0xff0000u) << 8) | (R(0xb2) & 0xffffffu)), sw = R(0xb3) & 0x7ff, dst = vram_fix(((R(0xb5) & 0xff0000u) << 8) | (R(0xb4) & 0xffffffu)), dw = R(0xb5) & 0x7ff;
   u32 sx = R(0xeb) & 0x3ff, sy = (R(0xeb) >> 10) & 0x3ff, dx = R(0xec) & 0x3ff, dy = (R(0xec) >> 10) & 0x3ff, w = (R(0xee) & 0x3ff) + 1, h = ((R(0xee) >> 10) & 0x3ff) + 1, bpp = (R(0xea) & 1) ? 4u : 2u;
-  if (getenv("RTV_GEDBG") && g_present_count > 4000 && g_present_count < 4004) rtv_log("TRX src=%08x w=%u pos=%u,%u dst=%08x w=%u pos=%u,%u size=%ux%u bpp=%u\n", src, sw, sx, sy, dst, dw, dx, dy, w, h, bpp);
+  if (debug_env.gedbg && g_present_count > 4000 && g_present_count < 4004) rtv_log("TRX src=%08x w=%u pos=%u,%u dst=%08x w=%u pos=%u,%u size=%ux%u bpp=%u\n", src, sw, sx, sy, dst, dw, dx, dy, w, h, bpp);
   gpu_access(src + (sy * sw + sx) * bpp, ((h - 1) * sw + w) * bpp);
   gpu_access(dst + (dy * dw + dx) * bpp, ((h - 1) * dw + w) * bpp);
   for (u32 y = 0; y < h; y++) memmove(gptr(dst + ((dy + y) * dw + dx) * bpp), gptr(src + ((sy + y) * sw + sx) * bpp), w * bpp);
+  texture_epoch++;
   Surf f=surf_get(s); u32 d0=GP(dst), d1=GP(dst)+((h-1)*dw+w)*bpp;
   u32 f0=GP(f.fb), f1=f0+272*f.fbstride*(f.fmt==3?4u:2u);
   if (d0<f1 && d1>f0) ge_mark_dirty_all(f.fb,f.depth);

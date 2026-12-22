@@ -86,10 +86,25 @@ void guest_trap(CPU* c, u32 pc);
 void vfpu_exec(CPU* c, u32 insn);           // interpret one VFPU instruction word
 int  vfpu_branch_cond(CPU* c, u32 insn);    // evaluate bvf/bvt(l) condition
 
+// Guest setjmp/longjmp: Lua reports script errors with them. The three functions that call the guest's setjmp get a
+// host frame to unwind to, and the guest's longjmp unwinds to it. Addresses are constants, so other functions pay nothing.
+int  guest_protect(CPU* c, u32 addr);       // 1: the function already ran inside a new frame
+_Noreturn void guest_longjmp(CPU* c);
+void guest_script_error(CPU* c);
+static inline int guest_unwinding(CPU* c, u32 addr) {
+  switch (addr) {
+    case 0x08a19908u: case 0x08a1aa48u: case 0x08a1ae8cu: return guest_protect(c, addr);
+    case 0x08a50e70u: guest_longjmp(c);
+    case 0x08a19894u: guest_script_error(c); return 0;
+    default: return 0;
+  }
+}
+
 // optional guest function-entry ring buffer (build with -DRTV_FTRACE)
 #ifdef RTV_FTRACE
 void ftrace_enter(CPU* c, u32 addr);
-#define FN_ENTER(a) ftrace_enter(c, a)
+#define FN_TRACE(a) ftrace_enter(c, a)
 #else
-#define FN_ENTER(a) ((void)0)
+#define FN_TRACE(a) ((void)0)
 #endif
+#define FN_ENTER(a) FN_TRACE(a); if (guest_unwinding(c, a)) return

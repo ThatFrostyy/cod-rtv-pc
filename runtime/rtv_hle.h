@@ -40,6 +40,7 @@ void rtv_fatal(const char* fmt, ...) __attribute__((noreturn));
 void mem_init(void);
 void guest_heap_report(unsigned frame);
 int guest_mapped(u32 addr,u64 bytes);
+extern int (*guest_state)(char* text,size_t size,uintptr_t fault);   // crash report hook, set by the scheduler
 u32  guest_alloc(u32 size, u32 align, int high, const char* name);   // returns guest addr or 0
 void guest_free(u32 addr);
 u32  guest_free_bytes(void);
